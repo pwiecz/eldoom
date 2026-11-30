@@ -430,7 +430,7 @@ P_BlockThingsiterator in p_maputl.c
 given bbox.
 
 \(fn VAR LEFT RIGHT BOTTOM TOP do BODY...)"
-  (declare (indent 1) (debug (symbolp form form form form "do" & rest form)))
+  (declare (indent 1) (debug (symbolp form form form form "do" &rest form)))
   (let ((l (gensym "l-")) (r (gensym "r-")) (b (gensym "b-")) (tp (gensym "t-"))
         (blockmap (gensym "blockmap-"))
         (origin-x (gensym "origin-x-")) (origin-y (gensym "origin-y-"))
@@ -506,7 +506,7 @@ given bbox.
           (when (and (< damage 40)
                      (> damage (emo-health target))
                      (> (- (emo-z-fx target) (emo-z-fx inflictor)) (eldoom-math-fixed-from-int 64))
-                     (not (zerop (logand (eldoom-random t) 1))))
+                     (/= 0 (logand (eldoom-random t) 1)))
             (cl-incf angle eldoom-math-ang45)
             (setq thrust (* thrust 4)))
           (cl-incf (emo-momx target) (eldoom-math-mul thrust (eldoom-math-cos angle)))
