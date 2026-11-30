@@ -408,7 +408,7 @@ P_SetMobjState in p_mobj.c"
 P_BlockThingsiterator in p_maputl.c
 
 \(fn VAR BX BY do BODY...)"
-  (declare (indent 1))
+  (declare (indent 1) (debug (symbolp form form "do" &rest form)))
   (let ((x (gensym "x-"))
         (y (gensym "y-"))
         (blockmap (gensym "blockmap-"))
@@ -430,7 +430,7 @@ P_BlockThingsiterator in p_maputl.c
 given bbox.
 
 \(fn VAR LEFT RIGHT BOTTOM TOP do BODY...)"
-  (declare (indent 1))
+  (declare (indent 1) (debug (symbolp form form form form "do" & rest form)))
   (let ((l (gensym "l-")) (r (gensym "r-")) (b (gensym "b-")) (tp (gensym "t-"))
         (blockmap (gensym "blockmap-"))
         (origin-x (gensym "origin-x-")) (origin-y (gensym "origin-y-"))

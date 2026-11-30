@@ -13,6 +13,7 @@
 (defmacro define-eldoom-intrusive (prefix prev-accessor next-accessor)
   "Generate doubly-linked list operations for given struct accessors.
 PREFIX is used to name the generated functions (e.g., `PREFIX-insert-after`)."
+  (declare (debug (symbol symbolp symbolp)))
   (let ((insert-after (intern (format "%s-insert-after" prefix)))
         (insert-before (intern (format "%s-insert-before" prefix)))
         (remove (intern (format "%s-remove" prefix)))
@@ -50,6 +51,7 @@ PREFIX is used to name the generated functions (e.g., `PREFIX-insert-after`)."
          node))))
 
 (defmacro define-eldoom-intrusive-freelist (prefix next-accessor make-fun)
+  (declare (debug (symbol symbolp symbolp)))
   (let ((freelist (intern (format "%s-freelist" prefix)))
         (new (intern (format "%s-new-from-freelist" prefix)))
         (remove (intern (format "%s-move-to-freelist" prefix)))
