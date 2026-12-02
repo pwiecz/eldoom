@@ -91,8 +91,8 @@ Alternatively specify `:x-fx', `:y-fx', and `:angle-bam' explicitly.")
 (defvar erg--wad-cache nil
   "WAD path string when `erg--ensure-wad-loaded' has run.")
 
-(defvar erg--wad-directory nil
-  "Shared WAD directory object for loading maps.")
+(defvar erg--wad-data nil
+  "Shared WAD data object for loading maps.")
 
 (defvar erg--map-cache (make-hash-table :test 'equal)
   "Map name string -> built map object.")
@@ -134,13 +134,13 @@ Alternatively specify `:x-fx', `:y-fx', and `:angle-bam' explicitly.")
 (defun erg--ensure-wad-loaded ()
   (unless erg--wad-cache
     (let ((wad (erg--find-wad-path)))
-      (setq erg--wad-directory (ewd-read-directory wad)
+      (setq erg--wad-data (ewd-read-iwad-data wad)
             erg--wad-cache wad))))
 
 (defun erg--load-map (map-name)
   (erg--ensure-wad-loaded)
   (or (gethash map-name erg--map-cache)
-      (let ((map (ewd-load-map erg-wad-path erg--wad-directory map-name)))
+      (let ((map (ewd-read-map erg--wad-data map-name)))
         (message "loading map %s" map-name)
         ;;        (eldoom-render-init-thing-by-subsector map)
         (puthash map-name map erg--map-cache)

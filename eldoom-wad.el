@@ -24,7 +24,10 @@
     (set-buffer-multibyte nil)
     (setq buffer-file-coding-system 'binary)
     (insert-file-contents-literally file-name nil beg end)
-    (buffer-substring-no-properties (point-min) (point-max))))
+    (let ((data (buffer-substring-no-properties (point-min) (point-max))))
+      (when (and beg end)
+        (cl-assert (= (length data) (- end beg)) t (length data) beg end))
+      data)))
 
 (defconst ewd--prefix-bindat-spec
   (bindat-type
@@ -85,7 +88,7 @@
        (:back-sidedef uint 16 t))))
 
 (defun ewd--things-bindat-spec (thing-count)
-  (bindat-type 
+  (bindat-type
     (_ vec thing-count struct
        (:x sint 16 t)
        (:y sint 16 t)
@@ -180,7 +183,7 @@
 	(cons :colormap ewd--colormap-bindat-spec)
 	(cons :palette ewd--palette-bindat-spec)))
 
-(defconst ewd--map-lump-names 
+(defconst ewd--map-lump-names
   (list (cons "THINGS" :things)
 	(cons "LINEDEFS" :linedefs)
 	(cons "SIDEDEFS" :sidedefs)
@@ -192,18 +195,58 @@
 	(cons "REJECT" :reject)
 	(cons "BLOCKMAP" :blockmap)))
 
+(define-inline ewd--digit-p (c)
+  (declare (ftype (function (fixnum) boolean)) (pure t))
+  (inline-letevals (c)
+    (inline-quote (<= ?0 ,c ?9))))
+
+(defun ewd--map-name-p (name)
+  (or
+   (and (= 5 (length name))
+	(string-prefix-p "MAP" name)
+	(ewd--digit-p (aref name 3))
+	(ewd--digit-p (aref name 4)))
+   (and (= 4 (length name))
+	(= ?E (aref name 0))
+	(= ?M (aref name 2))
+	(ewd--digit-p (aref name 1))
+	(ewd--digit-p (aref name 3)))))
+
+(defun ewd--read-directory-entry (contents offset)
+  (let ((entry (bindat-unpack ewd--directory-entry-bindat-spec contents offset)))
+    (let-alist entry
+      (cl-assert (>= .:size 0) nil "Lump size <0: %d" .:size)
+      (cl-assert (>= .:offset 0) nil "Lump offset <0: %d" .:offset)
+      entry)))
+
+(iter-defun ewd--directory-iter (file-contents offset entry-count)
+  (dotimes (i entry-count)
+    (let ((entry (ewd--read-directory-entry file-contents offset)))
+      (setf (alist-get :index entry) i)
+      (cl-incf offset 16)
+      (iter-yield entry)))
+  nil)
+
+(defun ewd--read-directory-entries-into-hash-table (iterator hash-map end-names)
+  (condition-case nil
+      (let* ((entry (iter-next iterator))
+	     (entry-name (alist-get :name entry)))
+        (while (not (member entry-name end-names))
+          (puthash entry-name entry hash-map)
+          (setq entry (iter-next iterator))
+          (setq entry-name (alist-get :name entry))))
+    (iter-end-of-sequence (error "Missing matching %S lump" end-names))))
+
 (defun ewd-make-directory ()
   (list (cons :maps (make-hash-table :test 'equal))
 	(cons :flats (make-hash-table :test 'equal))
 	(cons :sprites (make-hash-table :test 'equal))
-	(cons :patches (make-hash-table :test 'equal))
 	(cons :lumps (make-hash-table :test 'equal))))
 
-(defun ewd-read-directory (file-name)
-  (cl-assert (file-readable-p file-name))
+(defun ewd--read-directory (file-contents)
+  (declare (ftype (function (string) t)))
   (let* ((directory (ewd-make-directory))
-         (wad-prefix (ewd--read-bytes file-name 0 12))
-	 (wad-header (bindat-unpack ewd--prefix-bindat-spec wad-prefix))
+	 (wad-header (bindat-unpack ewd--prefix-bindat-spec file-contents))
 	 (wad-type (bindat-get-field wad-header :wad-type))
 	 (entry-count (bindat-get-field wad-header :directory-entry-count))
 	 (offset (bindat-get-field wad-header :directory-offset)))
@@ -211,11 +254,10 @@
                "Unrecognized wad type %s" wad-type)
     (cl-assert (>= entry-count 0) nil "Directory entry count <0: %d" entry-count)
     (cl-assert (>= offset 0) "Directory offset <0: %d" offset)
-    (let ((directory-iterator (ewd--directory-iter file-name offset entry-count))
+    (let ((directory-iterator (ewd--directory-iter file-contents offset entry-count))
 	  (maps (alist-get :maps directory))
 	  (flats (alist-get :flats directory))
 	  (sprites (alist-get :sprites directory))
-	  (patches (alist-get :patches directory))
 	  (lumps (alist-get :lumps directory)))
       (iter-do (entry directory-iterator)
 	(let ((name (alist-get :name entry)))
@@ -232,13 +274,13 @@
 		  (push (cons symbol map-entry) map)))
 	      (puthash name map maps)))
 	   ((string= name "F_START")
-	    (ewd--read-directory-entries-into-hash-table directory-iterator flats "F_END"))
-	   ((string= name "P_START")
-	    (ewd--read-directory-entries-into-hash-table directory-iterator patches "P_END"))
+	    (ewd--read-directory-entries-into-hash-table directory-iterator flats '("F_END")))
+	   ((string= name "FF_START")
+	    (ewd--read-directory-entries-into-hash-table directory-iterator flats '("FF_END" "F_END")))
 	   ((string= name "S_START")
-	    (ewd--read-directory-entries-into-hash-table directory-iterator sprites "S_END"))
+	    (ewd--read-directory-entries-into-hash-table directory-iterator sprites '("S_END")))
 	   ((string= name "SS_START")
-	    (ewd--read-directory-entries-into-hash-table directory-iterator sprites "SS_END"))
+	    (ewd--read-directory-entries-into-hash-table directory-iterator sprites '("SS_END" "S_END")))
 	   (t
 	    (puthash name entry lumps))))))
     directory))
@@ -280,9 +322,9 @@
   x y)
 
 (defun ewd--build-vertices (vertices)
-  (cl-map 'vector (lambda (vertex)  
+  (cl-map 'vector (lambda (vertex)
                     (ewd--make-vertex
-                     :x (alist-get :x vertex) 
+                     :x (alist-get :x vertex)
                      :y (alist-get :y vertex)))
           vertices))
 
@@ -435,7 +477,7 @@ the same sector more than once while iterating through its things")
                                                (aref sidedefs back-sidedef))))
                              (front-sector (when front-sidedef (ewd-sidedef-sector front-sidedef)))
                              (back-sector (when back-sidedef (ewd-sidedef-sector back-sidedef)))
-                             (tagged-sectors (gethash (alist-get :sector-tag linedef) 
+                             (tagged-sectors (gethash (alist-get :sector-tag linedef)
                                                       sectors-by-tag)))
                         (ewd--make-linedef
                          :segment (eldoom-math-make-segment :x1 x1-fx :y1 y1-fx :x2 x2-fx :y2 y2-fx)
@@ -508,7 +550,7 @@ the same sector more than once while iterating through its things")
                            (subsector-segs (make-vector seg-count nil)))
                       (dotimes (i seg-count)
                         (aset subsector-segs i (aref segs (+ first-seg-ix i))))
-                      (ewd--make-subsector 
+                      (ewd--make-subsector
                        :segs subsector-segs
                        :sector sector)))
           subsectors))
@@ -523,46 +565,6 @@ the same sector more than once while iterating through its things")
                (setf (ewd-sector-linedefs back-sector) (cons linedef (ewd-sector-linedefs back-sector))))))
   (cl-loop for sector across sectors do
            (setf (ewd-sector-linedefs sector) (vconcat (ewd-sector-linedefs sector)))))
-
-(defsubst ewd--digit-p (c) (<= ?0 c ?9))
-
-(defun ewd--map-name-p (name)
-  (or
-   (and (= 5 (length name))
-	(string-prefix-p "MAP" name)
-	(ewd--digit-p (aref name 3))
-	(ewd--digit-p (aref name 4)))
-   (and (= 4 (length name))
-	(= ?E (aref name 0))
-	(= ?M (aref name 2))
-	(ewd--digit-p (aref name 1))
-	(ewd--digit-p (aref name 3)))))
-
-(defun ewd--read-directory-entry (contents offset)
-  (let ((entry (bindat-unpack ewd--directory-entry-bindat-spec contents offset)))
-    (let-alist entry
-      (cl-assert (>= .:size 0) nil "Lump size <0: %d" .:size)
-      (cl-assert (>= .:offset 0) nil "Lump offset <0: %d" .:offset)
-      entry)))
-
-(iter-defun ewd--directory-iter (file-name offset entry-count)
-  (let ((directory-contents (ewd--read-bytes file-name offset (+ offset (* entry-count 16)))))
-    (dotimes (i entry-count)
-      (let* ((entry-start (* i 16))
-	     (entry-end (+ entry-start 16))
-	     (entry (ewd--read-directory-entry directory-contents entry-start)))
-        (setf (alist-get :file-name entry) file-name
-              (alist-get :index entry) i)
-	(iter-yield entry)))
-    nil))
-
-(defun ewd--read-directory-entries-into-hash-table (iterator hash-map end-name)
-  (let* ((entry (iter-next iterator))
-	 (entry-name (alist-get :name entry)))
-    (while (not (string= entry-name end-name))
-      (puthash entry-name entry hash-map)
-      (setq entry (iter-next iterator))
-      (setq entry-name (alist-get :name entry)))))
 
 (defsubst ewd--lump-contents (directory-entry file-contents)
   (let-alist directory-entry
@@ -596,10 +598,11 @@ the same sector more than once while iterating through its things")
 (defsubst ewd--read-sectors (file-contents entry)
   (ewd--read-vector-lump file-contents entry #'ewd--sectors-bindat-spec 26))
 (defun ewd--read-colormaps (file-contents colormap-directory-entry)
-  (ewd--read-lump-bindat file-contents colormap-directory-entry :colormap))
-
+  (when colormap-directory-entry
+    (ewd--read-lump-bindat file-contents colormap-directory-entry :colormap)))
 (defun ewd--read-palettes (file-contents palette-directory-entry)
-  (ewd--read-lump-bindat file-contents palette-directory-entry :palette))
+  (when palette-directory-entry
+    (ewd--read-lump-bindat file-contents palette-directory-entry :palette)))
 
 (defconst ewd--s16-spec
   (bindat-type (_ sint 16 t)))
@@ -613,7 +616,7 @@ the same sector more than once while iterating through its things")
 (defun ewd--read-s32 (contents offset)
   (bindat-unpack ewd--s32-spec contents offset))
 
-(cl-defstruct (ewd-blockmap 
+(cl-defstruct (ewd-blockmap
                (:constructor ewd--make-blockmap)
                (:copier nil))
   origin-x-fx
@@ -623,7 +626,7 @@ the same sector more than once while iterating through its things")
   lines-blockmap
   mobj-blockmap)
 
-(defun ewd--read-blockmap (file-contents entry linedefs)
+(defun ewd--read-blockmap (file-contents entry num-linedefs)
   (let* ((lump-offset (alist-get :offset entry))
          (lump-size (alist-get :size entry))
          (header (bindat-unpack ewd--blockmap-header-spec file-contents lump-offset))
@@ -634,17 +637,16 @@ the same sector more than once while iterating through its things")
          (blockmap (make-vector offset-count nil)))
     (dotimes (i offset-count)
       (let* ((offset (* 2 (aref offsets i)))
-             (blockmap-linedefs ())
-             (linedef-index (ewd--read-s16 file-contents (+ lump-offset offset))))
-        (while (/= linedef-index -1)
+             (block-linedefs ())
+             (linedef (ewd--read-s16 file-contents (+ lump-offset offset))))
+        (while (/= linedef -1)
           (cl-assert (< offset lump-size) nil "Invalid offset in blockmap, %d >= %d" offset lump-size)
-          (cl-assert (< -1 linedef-index (length linedefs)) nil 
-                     "Invalid linedef index in blockmap, %d (length %d)" linedef-index (length linedefs))
-          (let ((linedef (aref linedefs linedef-index)))
-            (setf blockmap-linedefs (cons linedef blockmap-linedefs)
-                  offset (+ 2 offset)
-                  linedef-index (ewd--read-s16 file-contents ( + lump-offset offset)))))
-        (aset blockmap i (vconcat blockmap-linedefs))))
+          (cl-assert (< -1 linedef num-linedefs) nil
+                     "Invalid linedef index in blockmap, %d (length %d)" linedef num-linedefs)
+          (push linedef block-linedefs)
+          (cl-incf offset 2)
+          (setq linedef (ewd--read-s16 file-contents ( + lump-offset offset))))
+        (aset blockmap i block-linedefs)))
     (ewd--make-blockmap
      :origin-x-fx (eldoom-math-fixed-from-int (alist-get :origin-x header))
      :origin-y-fx (eldoom-math-fixed-from-int (alist-get :origin-y header))
@@ -652,9 +654,15 @@ the same sector more than once while iterating through its things")
      :row-count row-count
      :lines-blockmap blockmap)))
 
-(defun ewd--fill-sector-rejects (file-contents entry sectors)
-  (let* ((data (ewd--lump-contents entry file-contents))
-         (sector-count (length sectors))
+(defun ewd--fill-blockmap-linedefs (blockmap linedefs)
+  (let ((lines-blockmap (ewd-blockmap-lines-blockmap blockmap)))
+    (dotimes (i (length lines-blockmap))
+      (let ((linedef-indices (aref lines-blockmap i)))
+        (aset lines-blockmap i
+              (cl-map 'vector (lambda (linedef-index) (aref linedefs linedef-index)) linedef-indices))))))
+
+(defun ewd--fill-sector-rejects (data sectors)
+  (let* ((sector-count (length sectors))
          (byte-ix 0)
          (bit-ix 0)
          (byte (if (zerop (length data)) 0 (aref data 0))))
@@ -669,7 +677,7 @@ the same sector more than once while iterating through its things")
             (setq bit-ix 0
                   byte (if (< byte-ix (length data)) (aref data byte-ix) 0))))
         (setf (ewd-sector-reject (aref sectors i)) sector-reject)))))
-         
+
 (defconst ewd-max-radius (eldoom-math-fixed-from-int 32))
 (defconst ewd-map-block-shift (- -7 eldoom-math-bits))
 (defconst ewd-map-block-to-fixed -7)
@@ -706,12 +714,13 @@ the same sector more than once while iterating through its things")
                      (max (ash (- left origin-x ewd-max-radius) ewd-map-block-shift) 0))))))
 
 (defun ewd--read-pnames (file-contents raw-pnames)
-  (let* ((lump-offset (alist-get :offset raw-pnames))
-         (count (ewd--read-s32 file-contents lump-offset))
-         (pnames (bindat-unpack (ewd--pnames-bindat-spec count) file-contents (+ lump-offset 4))))
-    (dotimes (i count)
-      (aset pnames i (upcase (aref pnames i))))
-    pnames))
+  (when raw-pnames
+    (let* ((lump-offset (alist-get :offset raw-pnames))
+           (count (ewd--read-s32 file-contents lump-offset))
+           (pnames (bindat-unpack (ewd--pnames-bindat-spec count) file-contents (+ lump-offset 4))))
+      (dotimes (i count)
+        (aset pnames i (upcase (aref pnames i))))
+      pnames)))
 
 (cl-defstruct (ewd-patch-post
                (:constructor ewd--make-patch-post)
@@ -749,7 +758,7 @@ the same sector more than once while iterating through its things")
 	            (posts ()))
 	       (while (/= (aref file-contents offset) 255)
 	         (let ((post (bindat-unpack ewd--patch-post-bindat-spec file-contents offset)))
-		   (push (ewd--make-patch-post 
+		   (push (ewd--make-patch-post
                           :y-offset (alist-get :y-offset post)
                           :size (alist-get :size post)
                           :data (alist-get :data post))
@@ -770,7 +779,7 @@ the same sector more than once while iterating through its things")
         (sprite-frame-count (make-vector (length enf-sprite-names) 0)))
     (dotimes (i (length enf-sprite-names))
       (puthash (aref enf-sprite-names i) i sprite-indices))
-    ;; First gather all the sprite names (4 letter prefixes) 
+    ;; First gather all the sprite names (4 letter prefixes)
     ;; and count of frames of animation for each of them
     (maphash (lambda (name _)
                (let ((l (length name)))
@@ -787,11 +796,12 @@ the same sector more than once while iterating through its things")
              sprite-directory)
     ;; Then initialize sprite vector to hold all the frames and rotations
     (dotimes (i (length sprite-frame-count))
-      (let* ((frame-count (aref sprite-frame-count i))
-             (frames (make-vector frame-count nil)))
-        (dotimes (i frame-count)
-          (aset frames i (make-vector 8 nil)))
-        (aset sprites i frames)))
+      (let ((frame-count (aref sprite-frame-count i)))
+        (unless (zerop frame-count)
+          (let ((frames (make-vector frame-count nil)))
+            (dotimes (i frame-count)
+              (aset frames i (make-vector 8 nil)))
+            (aset sprites i frames)))))
     ;; Fill all the frames and rotations slots with actual sprites
     (maphash (lambda (name raw-sprite)
                (let* ((sprite (ewd--build-patch-from-entry file-contents raw-sprite))
@@ -815,27 +825,28 @@ the same sector more than once while iterating through its things")
              sprite-directory)
     sprites))
 
-;; Don't eagerly build patches for all entries in pnames as some undreferenced
+;; Don't eagerly build patches for all entries in pnames as some unreferenced
 ;; pnames entries may not have corresponding patch lumps
 (cl-defstruct (ewd--patches
                (:constructor ewd--make-patches)
                (:copier nil))
   pnames
-  raw-patches
+  lumps
   patches)
 
 (defun ewd--get-patch (file-contents index patches)
   (when (not (ewd--patches-patches patches))
-    (setf (ewd--patches-patches patches) 
+    (setf (ewd--patches-patches patches)
           (make-vector (length (ewd--patches-pnames patches)) nil)))
   (let ((patch-list (ewd--patches-patches patches)))
     (if (aref patch-list index)
         (aref patch-list index)
-      (when-let* ((patch-name (aref (ewd--patches-pnames patches) index))
-                  (raw-patch (gethash patch-name (ewd--patches-raw-patches patches)))
-                  (patch (ewd--build-patch-from-entry file-contents raw-patch)))
-        (aset patch-list index patch)
-        patch))))
+      (let* ((patch-name (aref (ewd--patches-pnames patches) index))
+             (patch-entry (gethash patch-name (ewd--patches-lumps patches))))
+        (when patch-entry
+          (let ((patch (ewd--build-patch-from-entry file-contents patch-entry)))
+            (aset patch-list index patch)
+            patch))))))
 
 (cl-defstruct (ewd-texture
                (:constructor ewd--make-texture)
@@ -870,35 +881,40 @@ the same sector more than once while iterating through its things")
              (patch-count (alist-get :patch-count texture))
              (columns (make-vector width nil))
              (patch-refs (bindat-unpack (ewd--patches-bindat-spec patch-count)
-                                        file-contents (+ texture-offset 22))))
+                                        file-contents (+ texture-offset 22)))
+             (missing-patches-p nil))
         (dotimes (x width)
           (aset columns x (make-vector height nil)))
         (dotimes (j patch-count)
-          (when-let* ((patch-ref (aref patch-refs j))
-                      (origin-x (alist-get :origin-x patch-ref))
-                      (origin-y (alist-get :origin-y patch-ref))
-                      (patch-index (alist-get :patch-index patch-ref))
-                      (patch (ewd--get-patch file-contents patch-index patches))
-                      (patch-columns (ewd-patch-columns patch)))
-            (dotimes (patch-x (length patch-columns))
-              (let ((texture-x (+ origin-x patch-x)))
-                (when (and (<= 0 texture-x) (< texture-x width))
-                  (seq-doseq (post (aref patch-columns patch-x))
-                    (let* ((y-offset (ewd-patch-post-y-offset post))
-                           (texture-y (+ origin-y y-offset))
-                           (data (ewd-patch-post-data post))
-                           (column (aref columns texture-x)))
-                      (dotimes (i (length data))
-                        (let ((y (+ texture-y i)))
-                          (when (and (<= 0 y) (< y height))
-                            (aset column y (aref data i))))))))))))
-        (puthash name (ewd--make-texture
-                       :name name
-                       :width width
-                       :height height
-                       :columns columns
-                       :index next-index)
-                 textures))
+          (unless missing-patches-p
+            (let* ((patch-ref (aref patch-refs j))
+                   (origin-x (alist-get :origin-x patch-ref))
+                   (origin-y (alist-get :origin-y patch-ref))
+                   (patch-index (alist-get :patch-index patch-ref))
+                   (patch (ewd--get-patch file-contents patch-index patches)))
+              (if (not patch)
+                  (setq missing-patches-p t)
+                (let ((patch-columns (ewd-patch-columns patch)))
+                  (dotimes (patch-x (length patch-columns))
+                    (let ((texture-x (+ origin-x patch-x)))
+                      (when (and (<= 0 texture-x) (< texture-x width))
+                        (seq-doseq (post (aref patch-columns patch-x))
+                          (let* ((y-offset (ewd-patch-post-y-offset post))
+                                 (texture-y (+ origin-y y-offset))
+                                 (data (ewd-patch-post-data post))
+                                 (column (aref columns texture-x)))
+                            (dotimes (i (length data))
+                              (let ((y (+ texture-y i)))
+                                (when (and (<= 0 y) (< y height))
+                                  (aset column y (aref data i)))))))))))))))
+        (unless missing-patches-p
+          (puthash name (ewd--make-texture
+                         :name name
+                         :width width
+                         :height height
+                         :columns columns
+                         :index next-index)
+                   textures)))
       (cl-incf next-index)))
   next-index)
 
@@ -914,7 +930,7 @@ the same sector more than once while iterating through its things")
     textures))
 
 (defun ewd--find-texture-with-index (textures index)
-  (catch :texture 
+  (catch :texture
     (maphash (lambda (_name texture)
                (when (= (ewd-texture-index texture) index)
                  (throw :texture texture)))
@@ -1015,7 +1031,7 @@ the same sector more than once while iterating through its things")
     flats))
 
 (defun ewd--find-flat-with-index (flats index)
-  (catch :flat 
+  (catch :flat
     (maphash (lambda (_name flat)
                (when (= (ewd-flat-index flat) index)
                  (throw :flat flat)))
@@ -1047,21 +1063,55 @@ the same sector more than once while iterating through its things")
   (ewd--init-flat-animation flats "SLIME05" "SLIME08")
   (ewd--init-flat-animation flats "SLIME09" "SLIME12"))
 
-(cl-defstruct (ewd-map (:constructor ewd--make-map) (:copier nil))
-  root-node
-  things
-  sky-texture
-  blockmap
-  colormaps
-  palettes
+(cl-defstruct (ewd-map-data (:constructor ewd--make-map-data) (:copier nil))
   sectors
+  sidedefs
+  things
+  vertices
   linedefs
-  sprites
-  sector-count)
+  segs
+  subsectors
+  nodes
+  blockmap
+  reject)
 
-(defun ewd-load-map (file-name directory name)
-  (cl-assert (file-readable-p file-name))
+(defun ewd-read-map-data (file-contents map-entries)
+  (let* ((sectors (ewd--read-sectors file-contents (alist-get :sectors map-entries)))
+	 (sidedefs (ewd--read-sidedefs file-contents (alist-get :sidedefs map-entries)))
+         (things (ewd--read-things file-contents (alist-get :things map-entries)))
+	 (vertices (ewd--read-vertices file-contents (alist-get :vertices map-entries)))
+	 (linedefs (ewd--read-linedefs file-contents (alist-get :linedefs map-entries)))
+	 (segs (ewd--read-segs file-contents (alist-get :segs map-entries)))
+	 (subsectors (ewd--read-subsectors file-contents (alist-get :subsectors map-entries)))
+	 (blockmap (ewd--read-blockmap file-contents (alist-get :blockmap map-entries) (length linedefs)))
+         (reject (ewd--lump-contents (alist-get :reject map-entries) file-contents))
+	 (nodes (ewd--read-nodes file-contents (alist-get :nodes map-entries))))
+    (ewd--make-map-data
+     :sectors sectors
+     :sidedefs sidedefs
+     :things things
+     :vertices vertices
+     :linedefs linedefs
+     :segs segs
+     :subsectors subsectors
+     :nodes nodes
+     :blockmap blockmap
+     :reject reject)))
+
+(cl-defstruct (ewd-data (:constructor ewd--make-data) (:copier nil))
+  palettes
+  colormaps
+  textures
+  sky-texture
+  sprites
+  flats
+  maps)
+
+(defun ewd-read-iwad-data (file-name)
+  (declare (ftype (function (string) ewd-data)))
+  (cl-assert (file-readable-p file-name) t file-name)
   (let* ((file-contents (ewd--read-bytes file-name))
+         (directory (ewd--read-directory file-contents))
          (lumps (alist-get :lumps directory))
          (raw-palettes (gethash "PLAYPAL" lumps))
          (palettes (ewd--read-palettes file-contents raw-palettes))
@@ -1069,13 +1119,9 @@ the same sector more than once while iterating through its things")
          (colormaps (ewd--read-colormaps file-contents raw-colormaps))
          (raw-pnames (gethash "PNAMES" lumps))
          (pnames (ewd--read-pnames file-contents raw-pnames))
-         (raw-patches (alist-get :patches directory))
          (patches (ewd--make-patches
                    :pnames pnames
-                   :raw-patches raw-patches))
-         (maps (alist-get :maps directory))
-         (map-entries (gethash name maps))
-         (_ (cl-assert map-entries t name))
+                   :lumps lumps))
          (textures (ewd--build-textures file-contents lumps patches))
          (_ (ewd--init-texture-animations textures))
          (_ (ewd--init-switched-textures textures))
@@ -1089,40 +1135,125 @@ the same sector more than once while iterating through its things")
          (raw-flats (alist-get :flats directory))
          (flats (ewd--build-flats file-contents raw-flats))
          (_ (ewd--init-flat-animations flats))
-	 (raw-sectors (ewd--read-sectors file-contents (alist-get :sectors map-entries)))
-         (sectors (ewd--build-sectors raw-sectors flats))
-         (sectors-by-tag (ewd--build-sectors-by-tag sectors))
-	 (raw-sidedefs (ewd--read-sidedefs file-contents (alist-get :sidedefs map-entries)))
-         (sidedefs (ewd--build-sidedefs raw-sidedefs sectors textures))
-         (raw-things (ewd--read-things file-contents (alist-get :things map-entries)))
-         (things (ewd--build-things raw-things))
-	 (raw-vertices (ewd--read-vertices file-contents (alist-get :vertices map-entries)))
-         (vertices (ewd--build-vertices raw-vertices))
-	 (raw-linedefs (ewd--read-linedefs file-contents (alist-get :linedefs map-entries)))
-         (linedefs (ewd--build-linedefs raw-linedefs vertices sidedefs sectors-by-tag))
-         (_ (ewd--fill-sector-linedefs linedefs sectors))
-	 (raw-segs (ewd--read-segs file-contents (alist-get :segs map-entries)))
-         (segs (ewd--build-segs raw-segs vertices linedefs))
-	 (raw-subsectors (ewd--read-subsectors file-contents (alist-get :subsectors map-entries)))
-         (subsectors (ewd--build-subsectors raw-subsectors segs))
-	 (blockmap (ewd--read-blockmap file-contents (alist-get :blockmap map-entries) linedefs))
-         (_ (ewd--fill-sector-rejects file-contents (alist-get :reject map-entries)
-                                      sectors))
-         (_ (ewd--fill-sector-bboxes sectors blockmap))
-	 (raw-nodes (ewd--read-nodes file-contents (alist-get :nodes map-entries)))
-         (root-node-ix (1- (length raw-nodes)))
-         (root-node (ewd--build-node root-node-ix raw-nodes subsectors)))
+         (raw-maps (alist-get :maps directory))
+         (maps (make-hash-table :test 'equal))
+         (_ (maphash (lambda (key value) (puthash key (ewd-read-map-data file-contents value) maps))
+                     raw-maps)))
     (cl-assert sky-texture nil "Missing sky texture")
-    (ewd--make-map 
-     :root-node root-node
-     :things things
-     :sky-texture sky-texture
+    (ewd--make-data
      :palettes palettes
      :colormaps colormaps
+     :textures textures
+     :sky-texture sky-texture
+     :sprites sprites
+     :flats flats
+     :maps maps)))
+
+(defun ewd-read-pwad-data (file-name wad-data)
+  (declare (ftype (function (string ewd-data) t)))
+  (cl-assert (file-readable-p file-name) t file-name)
+  (let* ((file-contents (ewd--read-bytes file-name))
+         (directory (ewd--read-directory file-contents))
+         (lumps (alist-get :lumps directory))
+         (raw-palettes (gethash "PLAYPAL" lumps))
+         (palettes (ewd--read-palettes file-contents raw-palettes))
+         (raw-colormaps (gethash "COLORMAP" lumps))
+         (colormaps (ewd--read-colormaps file-contents raw-colormaps))
+         (raw-pnames (gethash "PNAMES" lumps))
+         (pnames (ewd--read-pnames file-contents raw-pnames))
+         (patches (ewd--make-patches
+                   :pnames pnames
+                   :lumps lumps))
+         (textures (ewd--build-textures file-contents lumps patches))
+         (_ (ewd--init-texture-animations textures))
+         (_ (ewd--init-switched-textures textures))
+         ;; Sector flats name this F_SKY1; the rendered sky uses a TEXTURE1/2 lump.
+         (sky-texture (or (gethash "SKY1" textures)
+                          (gethash "SKY2" textures)
+                          (gethash "SKY3" textures)
+                          (gethash "SKY4" textures)))
+         (raw-sprites (alist-get :sprites directory))
+         (sprites (ewd--build-sprites file-contents raw-sprites))
+         (raw-flats (alist-get :flats directory))
+         (flats (ewd--build-flats file-contents raw-flats))
+         (_ (ewd--init-flat-animations flats))
+         (maps (alist-get :maps directory)))
+    (when palettes
+      (setf (ewd-data-palettes wad-data) palettes))
+    (when colormaps
+      (setf (ewd-data-colormaps wad-data) colormaps))
+    (when textures
+      (maphash (lambda (name texture) (puthash name texture (ewd-data-textures wad-data)))
+               textures))
+    (when sky-texture
+      (setf (ewd-data-sky-texture wad-data) sky-texture))
+    (when sprites
+      (dotimes (i (length sprites))
+        (when-let* ((frames (aref sprites i)))
+          (dotimes (j (length frames))
+            (when (< j (length (ewd-data-sprites wad-data)) i) ;; TODO: remove this limitation
+              (when-let* ((rotations (aref frames j)))
+                (dotimes (k (length rotations))
+                  (when-let* ((sprite (aref rotations k)))
+                    (aset (aref (aref (ewd-data-sprites wad-data) i) j) k sprite)))))))))
+    (when flats
+      (maphash (lambda (name flat) (puthash name flat (ewd-data-flats wad-data))) flats))
+    (when maps
+      (maphash (lambda (map-name map-entries)
+                 (puthash map-name (ewd-read-map-data file-contents map-entries) (ewd-data-maps wad-data)))
+               maps))))
+
+(cl-defstruct (ewd-map (:constructor ewd--make-map) (:copier nil))
+  root-node
+  things
+  sky-texture
+  blockmap
+  colormaps
+  palettes
+  sectors
+  linedefs
+  sprites
+  sector-count)
+
+(defun ewd-read-map (wad-data map-name)
+  (declare (ftype (function (ewd-data string) t)))
+  (let* ((flats (ewd-data-flats wad-data))
+         (textures (ewd-data-textures wad-data))
+         (map-data (gethash map-name (ewd-data-maps wad-data)))
+         (_ (cl-assert map-data t map-name))
+	 (raw-sectors (ewd-map-data-sectors map-data))
+         (sectors (ewd--build-sectors raw-sectors flats))
+         (sectors-by-tag (ewd--build-sectors-by-tag sectors))
+	 (raw-sidedefs (ewd-map-data-sidedefs map-data))
+         (sidedefs (ewd--build-sidedefs raw-sidedefs sectors textures))
+         (raw-things (ewd-map-data-things map-data))
+         (things (ewd--build-things raw-things))
+	 (raw-vertices (ewd-map-data-vertices map-data))
+         (vertices (ewd--build-vertices raw-vertices))
+	 (raw-linedefs (ewd-map-data-linedefs map-data))
+         (linedefs (ewd--build-linedefs raw-linedefs vertices sidedefs sectors-by-tag))
+         (_ (ewd--fill-sector-linedefs linedefs sectors))
+	 (raw-segs (ewd-map-data-segs map-data))
+         (segs (ewd--build-segs raw-segs vertices linedefs))
+	 (raw-subsectors (ewd-map-data-subsectors map-data))
+         (subsectors (ewd--build-subsectors raw-subsectors segs))
+	 (blockmap (ewd-map-data-blockmap map-data))
+         (_ (ewd--fill-blockmap-linedefs blockmap linedefs))
+         (_ (ewd--fill-sector-rejects (ewd-map-data-reject map-data) sectors))
+         (_ (ewd--fill-sector-bboxes sectors blockmap))
+	 (raw-nodes (ewd-map-data-nodes map-data))
+         (root-node-ix (1- (length raw-nodes)))
+         (root-node (ewd--build-node root-node-ix raw-nodes subsectors)))
+    (ewd--make-map
+     :root-node root-node
+     :things things
+     :sky-texture (ewd-data-sky-texture wad-data)
+     :palettes (ewd-data-palettes wad-data)
+     :colormaps (ewd-data-colormaps wad-data)
      :blockmap blockmap
      :sectors sectors
      :linedefs linedefs
-     :sprites sprites
+     :sprites (ewd-data-sprites wad-data)
      :sector-count (length sectors))))
 
 (provide 'eldoom-wad)
