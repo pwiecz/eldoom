@@ -48,6 +48,8 @@
   (attack-button nil :type boolean)
   (weapon-change-button nil))
 
+(defconst eldoom-user--bob-angle-step (/ eldoom-math-ang-max 20))
+
 (defun eldoom-user--calc-height (player)
   "P_CalcHeight in p_user.c"
   (let* ((mobj (emo-player-mobj player)))
@@ -60,11 +62,8 @@
             (not (emo-player-on-ground player)))
         (setf (emo-player-view-z player) (+ (emo-z-fx mobj)
                                             (emo-player-view-height player)))
-      (let* ((bob-angle (logand (* eldoom-globals-level-time
-                                   (/ eldoom-math-fine-angles 20))
-                                eldoom-math-fine-mask))
-             (bob (eldoom-math-mul (/ (emo-player-bob player) 2)
-                                   (aref eldoom-math--finesine bob-angle)))
+      (let* ((bob-angle (* (mod eldoom-globals-level-time 20) eldoom-user--bob-angle-step))
+             (bob (eldoom-math-mul (/ (emo-player-bob player) 2) (eldoom-math-sin bob-angle)))
              (view-height (emo-player-view-height player))
              (delta-view-height (emo-player-delta-view-height player)))
         (when (= (emo-player-state player) enf-PST_LIVE)
@@ -215,16 +214,21 @@ P_UseLines in p_map.c"
       (eldoom-user-set-sprite player :weapon new-state)
       (eldoom-actor-noise-alert (emo-player-mobj player) (emo-player-mobj player)))))
 
+(defconst eldoom-user--weapon-top (eldoom-math-fixed-from-int 32))
+(defconst eldoom-user--weapon-bottom (eldoom-math-fixed-from-int 128))
+(defconst eldoom-user--weapon-bob-angle-step (/ eldoom-math-ang-max 64))
+
 (defun eldoom-user--bob-weapon (player sprite)
   "Part of A_WeaponReady in p_pspr.c"
-  (let* ((fine-angle (logand (* 128 eldoom-globals-level-time) eldoom-math-fine-mask))
-         (angle (ash fine-angle eldoom-math-angle-from-fine-shift)))
-    (setf (eldoom-user-sprite-sx sprite) (+ eldoom-math-unit (eldoom-math-mul (emo-player-bob player)
-                                                                              (eldoom-math-cos angle))))
-    (cl-callf logand fine-angle (1- (/ eldoom-math-fine-angles 2)))
-    (setq angle (ash fine-angle eldoom-math-angle-from-fine-shift))
-    (setf (eldoom-user-sprite-sy sprite) (+ eldoom-math-unit (eldoom-math-mul (emo-player-bob player)
-                                                                              (eldoom-math-sin angle))))))
+  ;; TODO: bob doesn't look ok while running
+  (let ((angle (* (logand eldoom-globals-level-time 63) eldoom-user--weapon-bob-angle-step)))
+    (setf (eldoom-user-sprite-sx sprite) (+ eldoom-math-unit 
+                                            (eldoom-math-mul (emo-player-bob player)
+                                                             (eldoom-math-cos angle))))
+    (cl-callf logand angle (1- eldoom-math-ang180))
+    (setf (eldoom-user-sprite-sy sprite) (+ eldoom-math-unit
+                                            (eldoom-math-mul (emo-player-bob player) 
+                                                             (eldoom-math-sin angle))))))
 
 (defun eldoom-user--a-weapon-ready (player sprite)
   "A_WeaponReady in p_pspr.c"
@@ -245,8 +249,8 @@ P_UseLines in p_map.c"
               (setf (emo-player-attack-down player) t)
               (eldoom-user-fire-weapon player))
           (eldoom-user--bob-weapon player sprite))
-      (setf (emo-player-attack-down player) nil))
-    (eldoom-user--bob-weapon player sprite)))
+      (setf (emo-player-attack-down player) nil)
+      (eldoom-user--bob-weapon player sprite))))
 
 (defun eldoom-user--a-light0 (player _sprite)
   "A_Light0 in p_pspr.c"
@@ -257,9 +261,6 @@ P_UseLines in p_map.c"
 (defun eldoom-user--a-light2 (player _sprite)
   "A_Light2 in p_pspr.c"
   (setf (emo-player-extra-light player) 2))
-
-(defconst eldoom-user--weapon-top (eldoom-math-fixed-from-int 32))
-(defconst eldoom-user--weapon-bottom (eldoom-math-fixed-from-int 128))
 
 (defun eldoom-user--bring-up-weapon (player)
   "P_BringUpWeapon in p_pspr.c"
