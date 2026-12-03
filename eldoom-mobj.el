@@ -192,6 +192,13 @@
       (funcall func mobj))
     mobj))
 
+(defun emo--difficulty-to-bit (difficulty)
+  (declare (ftype (function (symbol) fixnum)) (pure t))
+  (cl-ecase difficulty
+    ((:baby :easy) 1)
+    (:medium 2)
+    ((:hard :nightmare) 4)))
+
 (defun emo--spawn-thing (thing)
   "P_SpawnMapThing in p_mobj.c"
   (when (and (> (ewd-thing-type thing) 4) (/= (ewd-thing-type thing) 11))
@@ -300,13 +307,6 @@ Almost P_SpawnPlayer in p_mobj.c"
     (cond
      ((<= 9 damage 12) (emo-set-state mobj (aref enf-states enf-S_BLOOD2)))
      ((< damage 9) (emo-set-state mobj (aref enf-states enf-S_BLOOD3))))))
-
-(defun emo--difficulty-to-bit (difficulty)
-  (declare (ftype (function (symbol) fixnum)) (pure t))
-  (cl-ecase difficulty
-    ((:baby :easy) 1)
-    (:medium 2)
-    ((:hard :nightmare) 4)))
 
 (defun emo-init-things (map)
   "P_LoadThings in p_setup.c (more or less)

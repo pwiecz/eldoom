@@ -461,7 +461,7 @@ P_CheckMissileSpawn in p_mobj.c"
       (setf (emo-player-delta-view-height player) (ash (- emo-view-height (emo-player-view-height player)) -3))))
   (cl-incf (emo-z-fx mobj) (emo-momz mobj))
   (let ((flags (emo-flags mobj)))
-    (when (and (eldoom-math-has-flag (emo-flags mobj) enf-MF_FLOAT)
+    (when (and (eldoom-math-has-flag flags enf-MF_FLOAT)
                (emo-target mobj)
                (not (eldoom-math-has-flag flags enf-MF_SKULLFLY))
                (not (eldoom-math-has-flag flags enf-MF_INFLOAT)))
