@@ -226,7 +226,7 @@ P_UseLines in p_map.c"
                                             (eldoom-math-mul (emo-player-bob player)
                                                              (eldoom-math-cos angle))))
     (cl-callf logand angle (1- eldoom-math-ang180))
-    (setf (eldoom-user-sprite-sy sprite) (+ eldoom-math-unit
+    (setf (eldoom-user-sprite-sy sprite) (+ eldoom-user--weapon-top
                                             (eldoom-math-mul (emo-player-bob player) 
                                                              (eldoom-math-sin angle))))))
 
