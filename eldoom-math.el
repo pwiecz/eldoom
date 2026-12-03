@@ -60,8 +60,7 @@
 (define-inline eldoom-math-ang (a)
   "Wrap integer A into the unsigned 32-bit BAM range."
   (declare (ftype (function (fixnum) fixnum)) (pure t))
-  (inline-letevals (a)
-    (inline-quote (logand ,a eldoom-math-ang-mask))))
+  (inline-quote (logand ,a eldoom-math-ang-mask)))
 
 (defmacro eldoom-math-angle-incf (angle delta)
   "Increment ANGLE by DELTA using wrap around arithmetic so that the resulting
@@ -79,72 +78,61 @@ angle is between 0 and eldoom-math-and-max."
   "Add ANG2 to ANG1 using wrap around arithmetic so that the resulting
 angle is between 0 and eldoom-math-and-max"
   (declare (ftype (function (fixnum fixnum) fixnum)) (pure t))
-  (inline-letevals (ang1 ang2)
-    (inline-quote (eldoom-math-ang (+ ,ang1 ,ang2)))))
+  (inline-quote (eldoom-math-ang (+ ,ang1 ,ang2))))
 
 (define-inline eldoom-math-angle-sub (ang1 ang2)
   "Subtract ANG2 from ANG1 using wrap around arithmetic so that the resulting
 angle is between 0 and eldoom-math-and-max"
   (declare (ftype (function (fixnum fixnum) fixnum)) (pure t))
-  (inline-letevals (ang1 ang2)
-    (inline-quote (eldoom-math-ang (- ,ang1 ,ang2)))))
+  (inline-quote (eldoom-math-ang (- ,ang1 ,ang2))))
 
 ;; --- Fixed-point arithmetic -------------------------------------------------
 
 (define-inline eldoom-math-fixed-from-int (x)
   "Convert integer X to fixed-point."
   (declare (ftype (function (fixnum) fixnum)) (pure t))
-  (inline-letevals (x)
-    (inline-quote (ash ,x eldoom-math-bits))))
+  (inline-quote (ash ,x eldoom-math-bits)))
 
 (define-inline eldoom-math-fixed-to-int (x)
   "Truncate fixed-point X toward negative infinity to an integer."
   (declare (ftype (function (fixnum) fixnum)) (pure t))
-  (inline-letevals (x)
-    (inline-quote (ash ,x (- eldoom-math-bits)))))
+  (inline-quote (ash ,x (- eldoom-math-bits))))
 
 (define-inline eldoom-math-fixed-from-float (x)
   "Convert float X to fixed-point."
   (declare (ftype (function (number) fixnum)) (pure t))
-  (inline-letevals (x)
-    (inline-quote (floor (* ,x eldoom-math-unit-f)))))
+  (inline-quote (floor (* ,x eldoom-math-unit-f))))
 
 (define-inline eldoom-math-fixed-to-float (x)
   "Convert fixed-point X to a float."
   (declare (ftype (function (fixnum) number)) (pure t))
-  (inline-letevals (x)
-    (inline-quote  (/ ,x eldoom-math-unit-f))))
+  (inline-quote  (/ ,x eldoom-math-unit-f)))
 
 (define-inline eldoom-math-fixed-ceil (x)
   "Round fixed-point X up to the next integer."
   (declare (ftype (function (fixnum) fixnum)) (pure t))
-  (inline-letevals (x)
-    (inline-quote (ash (+ ,x 65535) (- eldoom-math-bits)))))
+  (inline-quote (ash (+ ,x 65535) (- eldoom-math-bits))))
 
 ;; bam = radians / (2 pi) * 2^32
 (define-inline eldoom-math-radians-to-bam (radians)
   "Convert RADIANS to an unsigned 32-bit BAM angle."
   (declare (ftype (function (number) fixnum)) (pure t))
-  (inline-letevals (radians)
-    (inline-quote (eldoom-math-ang (round (* (/ ,radians (* 2.0 float-pi)) 4294967296.0))))))
+  (inline-quote (eldoom-math-ang (round (* (/ ,radians (* 2.0 float-pi)) 4294967296.0)))))
 
 ;; bam = radians / 360 * 2^32
 (define-inline eldoom-math-degrees-to-bam (degrees)
   "Convert RADIANS to an unsigned 32-bit BAM angle."
   (declare (ftype (function (number) fixnum)) (pure t))
-  (inline-letevals (degrees)
-    (inline-quote (eldoom-math-ang (round (* (/ ,degrees 360.0) 4294967296.0))))))
+  (inline-quote (eldoom-math-ang (round (* (/ ,degrees 360.0) 4294967296.0)))))
 
 ;; radians = bam * 2 pi / 2 ^ 32
 (define-inline eldoom-math-bam-to-radians (bam)
   (declare (ftype (function (fixnum) number)) (pure t))
-  (inline-letevals (bam)
-    (inline-quote (/ (* ,bam 2.0 float-pi) 4294967296.0))))
+  (inline-quote (/ (* ,bam 2.0 float-pi) 4294967296.0)))
 
 (define-inline eldoom-math-bam-to-degrees (bam)
   (declare (ftype (function (fixnum) number)) (pure t))
-  (inline-letevals (bam)
-    (inline-quote (/ (* (eldoom-math-bam-to-radians ,bam) 180) float-pi))))
+  (inline-quote (/ (* (eldoom-math-bam-to-radians ,bam) 180) float-pi)))
 
 (define-inline eldoom-math-mul (a b)
   "Fixed-point multiply A by B (Doom FixedMul).
@@ -215,58 +203,52 @@ Operands are split into 16-bit halves to avoid bignum allocation on the
 (define-inline eldoom-math--fine-index (angle)
   "Fine-table index for BAM ANGLE."
   (declare (ftype (function (fixnum) fixnum)) (pure t))
-  (inline-letevals (angle)
-    (inline-quote
-     (logand (ash (eldoom-math-ang ,angle) eldoom-math-angle-to-fine-shift) eldoom-math-fine-mask))))
+  (inline-quote
+   (ash (eldoom-math-ang ,angle) eldoom-math-angle-to-fine-shift)))
 
 (define-inline eldoom-math-sin (angle)
   "Sine of BAM ANGLE as a fixed-point value."
   (declare (ftype (function (fixnum) fixnum)) (pure t))
-  (inline-letevals (angle)
-    (inline-quote (aref eldoom-math--finesine (eldoom-math--fine-index ,angle)))))
+  (inline-quote (aref eldoom-math--finesine (eldoom-math--fine-index ,angle))))
 
 (define-inline eldoom-math-cos (angle)
   "Cosine of BAM ANGLE as a fixed-point value."
   (declare (ftype (function (fixnum) fixnum)) (pure t))
-  (inline-letevals (angle)
-    (inline-quote
-     (aref eldoom-math--finesine (+ (eldoom-math--fine-index ,angle) eldoom-math--finecosine-offset)))))
+  (inline-quote
+   (aref eldoom-math--finesine (+ (eldoom-math--fine-index ,angle) eldoom-math--finecosine-offset))))
 
 (define-inline eldoom-math--fine-tan-index (angle)
   (declare (ftype (function (fixnum) fixnum)) (pure t))
-  (inline-letevals (angle)
-    (inline-quote
-     (logand (ash (eldoom-math-ang (+ ,angle eldoom-math-ang90)) eldoom-math-angle-to-fine-shift)
-             eldoom-math-fine-tan-mask))))
+  (inline-quote
+   (logand (ash (eldoom-math-ang (+ ,angle eldoom-math-ang90)) eldoom-math-angle-to-fine-shift)
+           eldoom-math-fine-tan-mask)))
 
 (define-inline eldoom-math-tan (angle)
   (declare (ftype (function (fixnum) fixnum)) (pure t))
-  (inline-letevals (angle)
-    (inline-quote (aref eldoom-math--finetangent (eldoom-math--fine-tan-index ,angle)))))
+  (inline-quote (aref eldoom-math--finetangent (eldoom-math--fine-tan-index ,angle))))
 
 (define-inline eldoom-math-fine-cot-index (angle)
   (declare (ftype (function (fixnum) fixnum)) (pure t))
-  (inline-letevals (angle)
-    (inline-quote
-     (logand (ash (eldoom-math-ang ,angle) eldoom-math-angle-to-fine-shift) eldoom-math-fine-tan-mask))))
+  (inline-quote
+   (logand (ash (eldoom-math-ang ,angle) eldoom-math-angle-to-fine-shift) eldoom-math-fine-tan-mask)))
 
-(defun eldoom-math-cot (angle)
+(define-inline eldoom-math-cot (angle)
   (declare (ftype (function (fixnum) fixnum)) (pure t))
-  (- (aref eldoom-math--finetangent (eldoom-math-fine-cot-index angle))))
+  (inline-quote
+   (- (aref eldoom-math--finetangent (eldoom-math-fine-cot-index ,angle)))))
 
 ;; --- Angle/distance from coordinates (Doom r_main.c) ------------------------
 
 (define-inline eldoom-math--atan (dy dx)
   "Calculates arctan of dy/dx, where dy >= 0, dx > 0 and dx >= dy"
   (declare (ftype (function (fixnum fixnum) fixnum)) (pure t))
-  (inline-letevals (dy dx)
-    (inline-quote (aref eldoom-math--tantoangle
-                        ;; tantoangle array contains 2048 (2^11) values
-                        ;; Note: this is more precise than the original SlopeDiv in the doom engine,
-                        ;; which calculated ((dy << 3) / (dx >> 8)), to fit all the intermediate values
-                        ;; within 32-bit wide integers.
-                        (let ((ans (/ (ash ,dy 11) ,dx)))
-                          (min ans eldoom-math-slope-range))))))
+  (inline-quote (aref eldoom-math--tantoangle
+                      ;; tantoangle array contains 2048 (2^11) values
+                      ;; Note: this is more precise than the original SlopeDiv in the doom engine,
+                      ;; which calculated ((dy << 3) / (dx >> 8)), to fit all the intermediate values
+                      ;; within 32-bit wide integers.
+                      (let ((ans (/ (ash ,dy 11) ,dx)))
+                        (min ans eldoom-math-slope-range)))))
 
 (defun eldoom-math-atan2 (dy dx)
   "BAM angle of the vector from (0,0) to (DX,DY)."
@@ -302,7 +284,7 @@ instead of a square root."
     (cl-rotatef dx dy))
   (if (= dx 0)
       0
-    (let* ((angle (eldoom-math--atan dy dx)))
+    (let ((angle (eldoom-math--atan dy dx)))
       (eldoom-math-div dx (eldoom-math-cos angle)))))
 
 (defun eldoom-math-intercept-frac (x1 y1 dx1 dy1 x2 y2 dx2 dy2)
@@ -320,8 +302,7 @@ instead of a square root."
 
 (define-inline eldoom-math-clear-flag (flags flag)
   (declare (ftype (function (fixnum fixnum) fixnum)) (pure t))
-  (inline-letevals (flags flag)
-    (inline-quote (logand ,flags (lognot ,flag)))))
+  (inline-quote (logand ,flags (lognot ,flag))))
 
 (defmacro eldoom-math-clear-flagf (flags flag)
   (gv-letplace (getter setter) flags
@@ -333,8 +314,7 @@ instead of a square root."
 
 (define-inline eldoom-math-clamp (value min-value max-value)
   (declare (ftype (function (fixnum fixnum fixnum) fixnum)) (pure t))
-  (inline-letevals (value min-value max-value)
-    (inline-quote (max ,min-value (min ,value ,max-value)))))
+  (inline-quote (max ,min-value (min ,value ,max-value))))
 
 (cl-defstruct (eldoom-math-segment
                (:constructor eldoom-math-make-segment)
@@ -344,8 +324,7 @@ instead of a square root."
 
 (define-inline eldoom-math-cross (ax-fx ay-fx bx-fx by-fx)
   (declare (ftype (function (fixnum fixnum fixnum fixnum) fixnum)) (pure t))
-  (inline-letevals (ax-fx ay-fx bx-fx by-fx)
-    (inline-quote (- (eldoom-math-mul ,ax-fx ,by-fx) (eldoom-math-mul ,ay-fx ,bx-fx)))))
+  (inline-quote (- (eldoom-math-mul ,ax-fx ,by-fx) (eldoom-math-mul ,ay-fx ,bx-fx))))
 
 (defun eldoom-math-point-segment-orientation (x y seg)
   (declare (ftype (function (fixnum fixnum eldoom-math-segment) symbol)) (pure t))
@@ -470,7 +449,7 @@ P_InterceptVector2 in p_sight.c and P_InterceptVector in p_maputl.c"
 
 (define-inline eldoom-math-apply-view-transformation-x (transformation x y)
   (declare (ftype (function (eldoom-math-view-transformation fixed fixed) fixed)) (pure t))
-  (inline-letevals (transformation x y)
+  (inline-letevals (transformation)
     (inline-quote
      (+ (eldoom-math-mul (eldoom-math-view-transformation-cos ,transformation) 
                          (- ,x (eldoom-math-view-transformation-x ,transformation)))
@@ -479,7 +458,7 @@ P_InterceptVector2 in p_sight.c and P_InterceptVector in p_maputl.c"
 
 (define-inline eldoom-math-apply-view-transformation-y (transformation x y)
   (declare (ftype (function (eldoom-math-view-transformation fixed fixed) fixed)) (pure t))
-  (inline-letevals (transformation x y)
+  (inline-letevals (transformation)
     (inline-quote
      (- (eldoom-math-mul (eldoom-math-view-transformation-cos ,transformation) 
                          (- ,y (eldoom-math-view-transformation-y ,transformation)))
@@ -488,8 +467,7 @@ P_InterceptVector2 in p_sight.c and P_InterceptVector in p_maputl.c"
 
 (define-inline eldoom-math-apply-view-transformation-z (transformation z)
   (declare (ftype (function (eldoom-math-view-transformation fixed) fixed)) (pure t))
-  (inline-letevals (transformation z)
-    (inline-quote (- ,z (eldoom-math-view-transformation-z ,transformation)))))
+  (inline-quote (- ,z (eldoom-math-view-transformation-z ,transformation))))
 
 (cl-defstruct (eldoom-math-projection
                (:constructor eldoom-math-make-projection)
@@ -508,17 +486,17 @@ P_InterceptVector2 in p_sight.c and P_InterceptVector in p_maputl.c"
 
 (define-inline eldoom-math-apply-projection-x (projection x y)
   (declare (ftype (function (eldoom-math-view-projection fixed fixed) fixed)) (pure t))
-  (inline-letevals (projection x y)
+  (inline-letevals (projection)
     (inline-quote
      (- (eldoom-math-projection-half-width ,projection)
         (eldoom-math-div (eldoom-math-mul ,x (eldoom-math-projection-fov-scale ,projection)) ,y)))))
 
 (define-inline eldoom-math-apply-projection-z (projection z y)
   (declare (ftype (function (eldoom-math-view-projection fixed fixed) fixed)) (pure t))
-  (inline-letevals (projection z y)
+  (inline-letevals (projection)
     (inline-quote
      (- (eldoom-math-projection-half-height ,projection) 
-        (eldoom-math-div (eldoom-math-mul ,z (eldoom-math-projection-fov-scale ,projection)) y)))))
+        (eldoom-math-div (eldoom-math-mul ,z (eldoom-math-projection-fov-scale ,projection)) ,y)))))
 
 (provide 'eldoom-math)
 
