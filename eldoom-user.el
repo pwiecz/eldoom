@@ -4,7 +4,7 @@
 
 ;; Author: Piotr Wieczorek <piotr@opabinia>
 ;; Version: 0.0.1
-;; Package-Requires: ((emacs "24.1"))
+;; Package-Requires: ((emacs "26.1"))
 
 ;; This program is free software; you can redistribute it and/or modify
 ;; it under the terms of the GNU General Public License as published by
@@ -422,13 +422,13 @@ P_UseLines in p_map.c"
     (cl-loop repeat 7 do
              (eldoom-user--gun-shot (emo-player-mobj player) slope nil))))
 
-(defun eldoom--a-open-shotgun2 (_player _state)
+(defun eldoom-user--a-open-shotgun2 (_player _state)
   "A_OpenShotgun2 in p_pspr.c")
 
-(defun eldoom--a-load-shotgun2 (_player _state)
+(defun eldoom-user--a-load-shotgun2 (_player _state)
   "A_LoadShotgun2 in p_pspr.c")
 
-(defun eldoom--a-close-shotgun2 (player state)
+(defun eldoom-user--a-close-shotgun2 (player state)
   "A_CloseShotgun2 in p_pspr.c"
   (eldoom-user--a-refire player state))
 
@@ -514,9 +514,9 @@ P_UseLines in p_map.c"
    ((string= name "A_FirePistol") #'eldoom-user--a-fire-pistol)
    ((string= name "A_FireShotgun") #'eldoom-user--a-fire-shotgun)
    ((string= name "A_FireShotgun2") #'eldoom-user--a-fire-shotgun2)
-   ((string= name "A_OpenShotgun2") #'eldoom--a-open-shotgun2)
-   ((string= name "A_LoadShotgun2") #'eldoom--a-load-shotgun2)
-   ((string= name "A_CloseShotgun2") #'eldoom--a-close-shotgun2)
+   ((string= name "A_OpenShotgun2") #'eldoom-user--a-open-shotgun2)
+   ((string= name "A_LoadShotgun2") #'eldoom-user--a-load-shotgun2)
+   ((string= name "A_CloseShotgun2") #'eldoom-user--a-close-shotgun2)
    ((string= name "A_FireCGun") #'eldoom-user--a-fire-cgun)
    ((string= name "A_BFGSpray") #'eldoom-user--a-bfg-spray)
    ((string= name "A_BFGsound") #'eldoom-user--a-bfg-sound)
