@@ -39,7 +39,7 @@
 
 (defvar-local eldoom-canvas nil)
 (defvar-local eldoom-quitting nil)
-(defvar-local eldoom-frame-gc-cons-threshold (* 100 1024 1024))
+(defconst eldoom--gc-cons-threshold (* 100 1024 1024))
 ;;   "Temporary `gc-cons-threshold' used while rendering animation frames.")
 (defvar-local eldoom--saved-gc-cons-threshold nil)
 (defvar-local eldoom--saved-mouse-color nil)
@@ -184,7 +184,7 @@ calls to the function")
   (if (and (stringp eldoom--saved-mouse-color) (string= eldoom--saved-mouse-color "yellow"))
       (set-mouse-color "#aaaaaa")
     (set-mouse-color "yellow")) ;; change mouse color to trigger applying new x-pointer-shape
-  (setq gc-cons-threshold eldoom-frame-gc-cons-threshold)
+  (setq gc-cons-threshold eldoom--gc-cons-threshold)
   (when (or (< most-positive-fixnum 281474976710655)
             (> most-negative-fixnum -281474976710656))
     (error "Fixnum range is too small [%d, %d], at least 48-bits needed"
@@ -235,8 +235,7 @@ calls to the function")
   (setq eldoom-wad-path "/home/piotr/wad/DOOM2.WAD"))
 
 (defun eldoom--init-player-at-thing (player-start)
-  (setq eldoom-player (emo-spawn-player player-start))
-  (eth-register-mobj-thinker (emo-player-mobj eldoom-player)))
+  (setq eldoom-player (emo-spawn-player player-start)))
 
 (defun eldoom--game-buffer ()
   "Return the live ELDoom display buffer, or signal an error."
@@ -709,13 +708,14 @@ PROFILER-TYPE defaults to `cpu'.  Use `mem' for memory profiling."
 	       (cl-incf eldoom-globals-level-time)
 	       (cl-incf eldoom-globals-game-tic)
 	       (let* ((elapsed (- (float-time) tic-start))
-                      (delay (max (- eldoom--update-period elapsed) 0.001))) ;; TODO: at least 1ms between timer calls
+                      (delay (max (- eldoom--update-period elapsed) 0.001))) ;; at least 1ms between timer calls
 	         (cl-callf max eldoom--max-tic-time elapsed)
 	         (when (zerop (% eldoom-globals-level-time 35))
-	           (message "eldoom tic: %.3fs %d,%d"
+	           (message "eldoom tic: %.3fs %d,%d,%d"
 		            eldoom--max-tic-time
                             (emo-x-fx (emo-player-mobj eldoom-player))
-                            (emo-y-fx (emo-player-mobj eldoom-player)))
+                            (emo-y-fx (emo-player-mobj eldoom-player))
+                            (emo-z-fx (emo-player-mobj eldoom-player)))
 	           (setq eldoom--max-tic-time 0))
                  (unless quit-flag
 	           (setq eldoom--tic-timer (run-at-time delay nil #'eldoom--tic))))

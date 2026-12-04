@@ -220,7 +220,6 @@ P_UseLines in p_map.c"
 
 (defun eldoom-user--bob-weapon (player sprite)
   "Part of A_WeaponReady in p_pspr.c"
-  ;; TODO: bob doesn't look ok while running
   (let ((angle (* (logand eldoom-globals-level-time 63) eldoom-user--weapon-bob-angle-step)))
     (setf (eldoom-user-sprite-sx sprite) (+ eldoom-math-unit 
                                             (eldoom-math-mul (emo-player-bob player)
