@@ -221,12 +221,8 @@ Part of R_ProjectSprite in r_things.c"
                                                ds-scale1
                                              (+ ds-scale1 (/ (* ds-dscale (- c ds-x1)) ds-span)))))
                            (when (> wall-scale spr-scale)
-                             (aset ern--sprite-clip-top c
-                                   (max (aref ern--sprite-clip-top c)
-                                        (aref ds-top-array c)))
-                             (aset ern--sprite-clip-bottom c
-                                   (min (aref ern--sprite-clip-bottom c)
-                                        (aref ds-bot-array c)))))))))))
+                             (cl-callf max (aref ern--sprite-clip-top c) (aref ds-top-array c))
+                             (cl-callf min (aref ern--sprite-clip-bottom c) (aref ds-bot-array c))))))))))
       (setq drawseg (ern--drawseg-next drawseg)))))
 
 (defsubst ern--wall-light-adjust (seg)
@@ -276,12 +272,12 @@ Part of R_ProjectSprite in r_things.c"
               (ern--visplane-min-x vp) x
               (ern--visplane-max-x vp) x
               (ern--visplane-extra-light vp) (ern--scene-extra-light scene)))
-      (setf (ern--visplane-min-x vp) (min (ern--visplane-min-x vp) x)
-            (ern--visplane-max-x vp) (max (ern--visplane-max-x vp) x))
+      (cl-callf min (ern--visplane-min-x vp) x)
+      (cl-callf max (ern--visplane-max-x vp) x)
       (let ((top-vec (ern--visplane-top-vector vp))
             (bot-vec (ern--visplane-bottom-vector vp)))
-        (aset top-vec x (min top (aref top-vec x)))
-        (aset bot-vec x (max bottom (aref bot-vec x)))))))
+        (cl-callf min (aref top-vec x) top)
+        (cl-callf max (aref bot-vec x) bottom)))))
 
 ;; Texture to use in place of a missing texture.
 (defconst ern--fallback-color 251) ; pink
@@ -498,13 +494,14 @@ lines only ML_DONTPEGBOTTOM applies, anchoring the middle texture to the floor."
                        near-ceiling near-floor far-ceiling far-floor
                        view-z center-y-fx scale-fx))
                     ;; Upper wall ends at floor(fc). Portal top must strictly start at floor(fc) + 1.
-                    (aset clip-top-vector column (min (1+ clip-bottom)
-                                                      (max clip-top (1+ (eldoom-math-fixed-to-int fc-y-fx)))))
+                    (aset clip-top-vector column (eldoom-math-clamp (1+ (eldoom-math-fixed-to-int fc-y-fx))
+                                                                    clip-top (1+ clip-bottom)))
                     (setq clip-top (aref clip-top-vector column)))
 
                 ;; NO UPPER WALL: Portal top must perfectly abut the near ceiling flat.
                 ;; Near ceiling flat ends at ceiling(nc) - 1. Portal must start at ceiling(nc).
-                (aset clip-top-vector column (min (1+ clip-bottom) (max clip-top (eldoom-math-fixed-ceil nc-y-fx))))
+                (aset clip-top-vector column (eldoom-math-clamp (eldoom-math-fixed-ceil nc-y-fx)
+                                                                clip-top (1+ clip-bottom)))
                 (setq clip-top (aref clip-top-vector column)))
 
               ;; --- LOWER WALL & FLOOR CLIP ---
@@ -519,12 +516,14 @@ lines only ML_DONTPEGBOTTOM applies, anchoring the middle texture to the floor."
                      near-ceiling near-floor far-ceiling far-floor
                      view-z center-y-fx scale-fx)
                     ;; Lower wall starts at ceiling(ff). Portal bottom must strictly end at ceiling(ff) - 1.
-                    (aset clip-bottom-vector column (max (1- clip-top) (min clip-bottom (1- (eldoom-math-fixed-ceil ff-y-fx)))))
+                    (aset clip-bottom-vector column (eldoom-math-clamp (1- (eldoom-math-fixed-ceil ff-y-fx))
+                                                                       (1- clip-top) clip-bottom))
                     (setq clip-bottom (aref clip-bottom-vector column)))
 
                 ;; NO LOWER WALL: Portal bottom must perfectly abut the near floor flat.
                 ;; Near floor flat starts at floor(nf). Portal must end at floor(nf) - 1.
-                (aset clip-bottom-vector column (max (1- clip-top) (min clip-bottom (1- (eldoom-math-fixed-to-int nf-y-fx)))))
+                (aset clip-bottom-vector column (eldoom-math-clamp (1- (eldoom-math-fixed-to-int nf-y-fx))
+                                                                   (1- clip-top) clip-bottom))
                 (setq clip-bottom (aref clip-bottom-vector column)))
 
 
@@ -1347,9 +1346,9 @@ there, which both bends the wall and corrupts sprite-vs-wall occlusion."
                        (clip-bottom-col (aref ern--sprite-clip-bottom column)))
 
                    (when (<= clip-top-col clip-bottom-col)
-                     (let* ((patch-column-index
-                             (min (1- patch-width)
-                                  (max 0 (eldoom-math-fixed-to-int (* (- column real-x1) inv-scale-fx)))))
+                     (let* ((patch-column-index (eldoom-math-clamp
+                                                 (eldoom-math-fixed-to-int (* (- column real-x1) inv-scale-fx))
+                                                 0 (1- patch-width)))
                             (patch-column (aref columns patch-column-index)))
                        (cl-loop for post across patch-column do
                                 (let* ((post-y (ewd-patch-post-y-offset post))
