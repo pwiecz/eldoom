@@ -252,6 +252,10 @@ Almost P_SpawnPlayer in p_mobj.c"
 (defun emo-add-spawn-missile-function (func)
   (setq emo--spawn-missile-functions (cons func emo--spawn-missile-functions)))
 
+(defun emo-approx-distance (from to)
+  "Fast estimation of distance between two things"
+  (emp-approx-distance (emo-x-fx from) (emo-y-fx from) (emo-x-fx to) (emo-y-fx to)))
+
 (defun emo-spawn-missile (source dest type angle-delta)
   "P_SpawnMissile in p_mobj.c"
   (let* ((source-x (emo-x-fx source))
@@ -267,7 +271,7 @@ Almost P_SpawnPlayer in p_mobj.c"
          (angle (eldoom-math-angle-add (eldoom-math-atan2 (- dest-y source-y)
                                                           (- dest-x source-x))
                                        angle-delta))
-         (time-to-dest (/ (emp-approx-distance source-x source-y dest-x dest-y) speed)))
+         (time-to-dest (/ (emo-approx-distance source dest) speed)))
     (when (eldoom-math-has-flag (emo-flags dest) enf-MF_SHADOW)
       (eldoom-math-angle-incf angle (ash (- (eldoom-random t) (eldoom-random t)) 20)))
     (setf (emo-target missile) source

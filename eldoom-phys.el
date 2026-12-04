@@ -466,7 +466,7 @@ P_CheckMissileSpawn in p_mobj.c"
                (not (eldoom-math-has-flag flags enf-MF_SKULLFLY))
                (not (eldoom-math-has-flag flags enf-MF_INFLOAT)))
       (let* ((target (emo-target mobj))
-             (dist (emp-approx-distance (emo-x-fx mobj) (emo-y-fx mobj) (emo-x-fx target) (emo-y-fx target)))
+             (dist (emo-approx-distance mobj target))
              (delta (- (+ (emo-z-fx target) (/ (emo-height-fx mobj) 2)) (emo-z-fx mobj))))
         (cond
          ((and (< delta 0) (< dist (* delta -3))) (cl-decf (emo-z-fx mobj) emo-float-speed))
