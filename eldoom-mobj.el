@@ -152,10 +152,10 @@
           (emo-freelist-next mobj) nil)
     mobj))
 
-(defvar-local emo--spawn-functions nil)
+(defvar-local emo--spawn-functions ())
 
 (defun emo-add-spawn-function (func)
-  (setq emo--spawn-functions (cons func emo--spawn-functions)))
+  (push func emo--spawn-functions))
 
 (defun emo-spawn (x y z info-index)
   "P_SpawnMobj in p_mobj.c"
@@ -630,7 +630,7 @@ given bbox.
   "P_GiveCard in p_inter.c"
   (when (not (memq card (emo-player-cards player)))
     (setf (emo-player-bonus-count player) emo--bonus-add)
-    (push (emo-player-cards player) card)))
+    (push card (emo-player-cards player))))
 
 (defun emo--give-power (player power)
   "P_GivePower in p_inter.c"
