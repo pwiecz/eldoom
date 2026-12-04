@@ -906,26 +906,26 @@ P_ChangeSector in p_map.c"
 
 (defun ese-do-locked-door (linedef type mobj)
   "EV_DoLockedDoor in p_doors.c"
-  (when-let* ((player (emo-player mobj))
-              (cards (emo-player-cards player)))
-    (catch :no-key
-      (cl-ecase (ese--special-key-color (ewd-linedef-special linedef))
-        (:blue
-         (when (and (not (memq :blue-card cards))
-                    (not (memq :blue-skull cards)))
-           (setf (emo-player-message player) "You need a blue key to activate this object")
-           (throw :no-key nil)))
-        (:red
-         (when (and (not (memq :red-card cards))
-                    (not (memq :red-skull cards)))
-           (setf (emo-player-message player) "You need a red key to activate this object")
-           (throw :no-key nil)))
-        (:yellow
-         (when (and (not (memq :yellow-card cards))
-                    (not (memq :yellow-skull cards)))
-           (setf (emo-player-message player) "You need a yellow key to activate this object")
-           (throw :no-key nil))))
-      (ese-do-door linedef type))))
+  (when-let* ((player (emo-player mobj)))
+    (let ((cards (emo-player-cards player)))
+      (catch :no-key
+        (cl-ecase (ese--special-key-color (ewd-linedef-special linedef))
+          (:blue
+           (when (and (not (memq :blue-card cards))
+                      (not (memq :blue-skull cards)))
+             (setf (emo-player-message player) "You need a blue key to activate this object")
+             (throw :no-key nil)))
+          (:red
+           (when (and (not (memq :red-card cards))
+                      (not (memq :red-skull cards)))
+             (setf (emo-player-message player) "You need a red key to activate this object")
+             (throw :no-key nil)))
+          (:yellow
+           (when (and (not (memq :yellow-card cards))
+                      (not (memq :yellow-skull cards)))
+             (setf (emo-player-message player) "You need a yellow key to activate this object")
+             (throw :no-key nil))))
+        (ese-do-door linedef type)))))
 
 (defun ese-build-stairs (linedef type)
   "EV_BuildStairs in p_floor.c"
