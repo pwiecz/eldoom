@@ -32,7 +32,7 @@ This is the BAM analogue of normalising an angle into (-pi, pi]."
   (if (>= delta eldoom-math-ang180) (- delta eldoom-math-ang-max) delta))
 
 (defsubst ern--view-to-point-angle (x-fx y-fx px-fx py-fx)
-  "BAM angle from view point (X,Y) towards map point (PX,PY)."
+  "BAM angle from view point (X-FX,Y-FX) towards map point (PX-FX,PY-FX)."
   (declare (ftype (function (fixnum fixnum fixnum fixnum) fixnum)) (pure t))
   (eldoom-math-atan2 (- py-fx y-fx) (- px-fx x-fx)))
 
@@ -50,6 +50,7 @@ This is the BAM analogue of normalising an angle into (-pi, pi]."
   clip-top
   clip-bottom
   clip-solid
+  depth-buffer
   visplane
   masked-drawseg
   vissprite
@@ -105,43 +106,6 @@ Part of R_ProjectSprite in r_things.c"
 (defconst ern--min-sprite-view-distance (eldoom-math-fixed-from-int 8)
   "Things closer than this  are culled as behind the viewer.")
 
-(cl-defstruct (ern--drawseg (:constructor ern--make-drawseg)
-                            (:copier nil))
-  (x1 0 :type fixnum)         ;; Leftmost screen column of the wall
-  (x2 0 :type fixnum)         ;; Rightmost screen column of the wall
-  (scale1-fx 0 :type fixnum)  ;; Fixed-point depth scale at x1
-  (scale2-fx 0 :type fixnum)  ;; Fixed-point depth scale at x2
-  type                        ;; Symbol: :solid or :portal
-  (top-clip-array (make-vector eldoom-canvas-width 0) :type array) ;; Only used if :portal
-  (bottom-clip-array (make-vector eldoom-canvas-width 0) :type array) ;; Only used if :portal
-  next)
-
-(define-eldoom-intrusive-freelist eldoom-render--drawseg
-                                  eldoom-render--drawseg-next
-                                  eldoom-render--make-drawseg)
-
-(defun ern--store-drawseg (scene x1 x2 scale1-fx scale2-fx type)
-  "Records a wall segment's screen bounds and depth for sprite clipping later."
-  (let ((ds (ern--drawseg-new-from-freelist))
-        (global-clip-top (ern--scene-clip-top scene))
-        (global-clip-bottom (ern--scene-clip-bottom scene)))
-    (setf (ern--drawseg-x1 ds) x1
-          (ern--drawseg-x2 ds) x2
-          (ern--drawseg-scale1-fx ds) scale1-fx
-          (ern--drawseg-scale2-fx ds) scale2-fx
-          (ern--drawseg-type ds) type
-          (ern--drawseg-next ds) (ern--scene-drawseg scene)
-          (ern--scene-drawseg scene) ds)
-
-    ;; If it is a portal (window/step), we must save the silhouette limits
-    ;; exactly as they were BEFORE this wall mutated them.
-    (when (eq type :portal)
-      (let ((ds-top (ern--drawseg-top-clip-array ds))
-            (ds-bot (ern--drawseg-bottom-clip-array ds)))
-        (cl-loop for c from x1 to x2 do
-                 (aset ds-top c (aref global-clip-top c))
-                 (aset ds-bot c (aref global-clip-bottom c)))))))
-
 (cl-defstruct (ern--masked-drawseg
                (:constructor ern--make-masked-drawseg)
                (:copier nil))
@@ -171,59 +135,7 @@ Part of R_ProjectSprite in r_things.c"
                                   eldoom-render--masked-drawseg-next
                                   eldoom-render--make-masked-drawseg)
 
-(defconst ern--normal-colormap-count 32
-  "Number of normal Doom light maps before special-purpose maps.")
-
 (defvar-local ern--solid-column-count 0)
-
-(defvar-local ern--sprite-clip-top (make-vector eldoom-canvas-width 0))
-(defvar-local ern--sprite-clip-bottom (make-vector eldoom-canvas-width 0))
-
-(defun ern--clip-sprite-against-drawsegs (sprite drawseg canvas-height)
-  "Calculate the exact vertical clip bounds for a sprite based on all drawn walls."
-  (fillarray ern--sprite-clip-top 0)
-  (fillarray ern--sprite-clip-bottom (1- canvas-height))
-
-  (let ((spr-x1 (ern--vissprite-x1 sprite))
-        (spr-x2 (ern--vissprite-x2 sprite))
-        (spr-scale (ern--vissprite-scale-fx sprite)))
-
-    (while drawseg
-      (let* ((ds-x1 (ern--drawseg-x1 drawseg))
-             (ds-x2 (ern--drawseg-x2 drawseg)))
-
-        ;; Check for horizontal overlap on the screen
-        (when (and (<= ds-x1 spr-x2) (>= ds-x2 spr-x1))
-          (let* ((clip-start (max spr-x1 ds-x1))
-                 (clip-end (min spr-x2 ds-x2))
-                 (ds-scale1 (ern--drawseg-scale1-fx drawseg))
-                 (ds-scale2 (ern--drawseg-scale2-fx drawseg))
-                 ;; Per-column scale change, kept as an exact integer ratio.
-                 (ds-span (- ds-x2 ds-x1))
-                 (ds-dscale (- ds-scale2 ds-scale1)))
-
-            (if (eq (ern--drawseg-type drawseg) :solid)
-                ;; Solid Wall Clipping
-                (cl-loop for c from clip-start to clip-end do
-                         ;; Interpolate wall scale specifically for this column
-                         (let ((wall-scale (if (= ds-span 0)
-                                               ds-scale1
-                                             (+ ds-scale1 (/ (* ds-dscale (- c ds-x1)) ds-span)))))
-                           (when (> wall-scale spr-scale)
-                             (aset ern--sprite-clip-top c 1000)
-                             (aset ern--sprite-clip-bottom c -1000))))
-
-              ;; Portal Window Clipping
-              (let ((ds-top-array (ern--drawseg-top-clip-array drawseg))
-                    (ds-bot-array (ern--drawseg-bottom-clip-array drawseg)))
-                (cl-loop for c from clip-start to clip-end do
-                         (let ((wall-scale (if (= ds-span 0)
-                                               ds-scale1
-                                             (+ ds-scale1 (/ (* ds-dscale (- c ds-x1)) ds-span)))))
-                           (when (> wall-scale spr-scale)
-                             (cl-callf max (aref ern--sprite-clip-top c) (aref ds-top-array c))
-                             (cl-callf min (aref ern--sprite-clip-bottom c) (aref ds-bot-array c))))))))))
-      (setq drawseg (ern--drawseg-next drawseg)))))
 
 (defsubst ern--wall-light-adjust (seg)
   (let ((segment (ewd-seg-segment seg)))
@@ -293,35 +205,61 @@ Part of R_ProjectSprite in r_things.c"
            (color (aref palette palette-index)))
       (aset bitmap offset (aref color 0))
       (aset bitmap (1+ offset) (aref color 1))
-      (aset bitmap (+ offset 2) (aref color 2)))))
+      (aset bitmap (+ offset 2) (aref color 2)))
+    t))
 
 (defun ern--draw-column-span
-    (bitmap data-offset column draw-start draw-end texture-column tex-y-fx tex-y-step-fx
+    (bitmap data-offset depth-buffer column draw-start draw-end texture-column tex-y-fx tex-y-step-fx
             colormap palette texture-height wrap-p)
   "Draw one vertical column span (Doom R_DrawColumn / R_DrawMaskedColumn).
 TEXTURE-COLUMN is a height-sized vector of palette indices (nil = transparent).
 When WRAP-P, wrap with TEXTURE-HEIGHT.
 Otherwise sample only rows in [0, TEXTURE-HEIGHT) and skip nil."
-  (declare (ftype (function ( array fixnum fixnum fixnum fixnum array fixnum fixnum
+  (declare (ftype (function ( array fixnum array fixnum fixnum fixnum array fixnum fixnum
                               array array fixnum boolean) t)))
-  (let ((offset (+ data-offset (* 3 (+ column (* draw-start eldoom-canvas-width)))))
-        (stride (* 3 eldoom-canvas-width))
-        (y draw-start))
+  (let* ((offset (+ column (* draw-start eldoom-canvas-width)))
+         (bitmap-offset (+ data-offset (* 3 offset)))
+         (stride (* 3 eldoom-canvas-width))
+         (y draw-start))
     (if wrap-p
         (while (<= y draw-end)
-          (ern--draw-pixel bitmap offset
-                           (aref texture-column (mod (eldoom-math-fixed-to-int tex-y-fx) texture-height))
-                           colormap palette)
+          (when (ern--draw-pixel bitmap bitmap-offset
+                                 (aref texture-column (mod (eldoom-math-fixed-to-int tex-y-fx) texture-height))
+                                 colormap palette)
+            (aset depth-buffer offset tex-y-step-fx))
           (cl-incf y)
-          (cl-incf tex-y-fx  tex-y-step-fx)
-          (cl-incf offset stride))
+          (cl-incf tex-y-fx tex-y-step-fx)
+          (cl-incf offset eldoom-canvas-width)
+          (cl-incf bitmap-offset stride))
       (while (<= y draw-end)
         (let ((tex-y-int (eldoom-math-fixed-to-int tex-y-fx)))
           (when (and (>= tex-y-int 0) (< tex-y-int texture-height))
-            (ern--draw-pixel bitmap offset (aref texture-column tex-y-int) colormap palette)))
+            (when (ern--draw-pixel bitmap bitmap-offset (aref texture-column tex-y-int) colormap palette)
+              (aset depth-buffer offset tex-y-step-fx))))
         (cl-incf y)
         (cl-incf tex-y-fx tex-y-step-fx)
-        (cl-incf offset  stride)))))
+        (cl-incf offset eldoom-canvas-width)
+        (cl-incf bitmap-offset stride)))))
+
+(defun ern--draw-masked-column-span
+    (bitmap data-offset depth-buffer column draw-start draw-end texture-column tex-y-fx tex-y-step-fx
+            colormap palette texture-height)
+  (declare (ftype (function ( array fixnum array fixnum fixnum fixnum array fixnum fixnum
+                              array array fixnum) t)))
+  (let* ((offset (+ column (* draw-start eldoom-canvas-width)))
+         (bitmap-offset (+ data-offset (* 3 offset)))
+         (stride (* 3 eldoom-canvas-width))
+         (y draw-start))
+    (while (<= y draw-end)
+      (let ((tex-y-int (eldoom-math-fixed-to-int tex-y-fx)))
+        (when (and (< -1 tex-y-int texture-height)
+                   (< tex-y-step-fx (aref depth-buffer offset))
+                   (ern--draw-pixel bitmap bitmap-offset (aref texture-column tex-y-int) colormap palette))
+          (aset depth-buffer offset tex-y-step-fx)))
+      (cl-incf y)
+      (cl-incf tex-y-fx tex-y-step-fx)
+      (cl-incf offset eldoom-canvas-width)
+      (cl-incf bitmap-offset stride))))
 
 (defsubst ern--texture-world-top-z (wall-role upper-unpegged-p lower-unpegged-p
                                               near-ceiling near-floor far-ceiling far-floor
@@ -351,11 +289,11 @@ lines only ML_DONTPEGBOTTOM applies, anchoring the middle texture to the floor."
          (min near-ceiling far-ceiling))))))
 
 (defun ern--draw-textured-span-clipped-fx
-    (bitmap data-offset column clip-top clip-bottom
+    (bitmap data-offset depth-buffer column clip-top clip-bottom
             wall-top-y-fx wall-bottom-y-fx world-top-z texture-height
             texture tex-x-fx texture-y-offset colormap palette
             view-z center-y-fx scale-fx)
-  (declare (ftype (function (array fixnum fixnum fixnum fixnum
+  (declare (ftype (function (array fixnum array fixnum fixnum fixnum
                                    fixnum fixnum fixnum fixnum
                                    t fixnum fixnum t t
                                    fixnum fixnum fixnum) t)))
@@ -375,18 +313,18 @@ lines only ML_DONTPEGBOTTOM applies, anchoring the middle texture to the floor."
              (tex-y-fx (+ (eldoom-math-fixed-from-int texture-y-offset)
                           (eldoom-math-mul (- (eldoom-math-fixed-from-int clip-start) tex-top-y-fx) step-fx))))
         (ern--draw-column-span
-         bitmap data-offset column clip-start clip-end
+         bitmap data-offset depth-buffer column clip-start clip-end
          texture-column tex-y-fx step-fx colormap palette texture-height
          t))
       (ern--pack-span clip-start clip-end))))
 
 (defsubst ern--draw-wall-span-clipped-fx
-    (bitmap data-offset column wall-top-y-fx wall-bottom-y-fx
+    (bitmap data-offset depth-buffer column wall-top-y-fx wall-bottom-y-fx
             texture colormap palette tex-x-fx texture-y-offset
             clip-top clip-bottom wall-role
             upper-unpegged-p lower-unpegged-p near-ceiling near-floor
             far-ceiling far-floor view-z center-y-fx scale-fx)
-  (declare (ftype (function (array fixnum fixnum fixnum fixnum
+  (declare (ftype (function (array fixnum array fixnum fixnum fixnum
                                    t array array fixnum fixnum
                                    fixnum fixnum symbol
                                    t t fixnum fixnum
@@ -397,7 +335,7 @@ lines only ML_DONTPEGBOTTOM applies, anchoring the middle texture to the floor."
                                                 near-ceiling near-floor far-ceiling far-floor
                                                 texture-height)))
     (ern--draw-textured-span-clipped-fx
-     bitmap data-offset column clip-top clip-bottom
+     bitmap data-offset depth-buffer column clip-top clip-bottom
      wall-top-y-fx wall-bottom-y-fx world-top-z texture-height
      texture tex-x-fx texture-y-offset colormap palette
      view-z center-y-fx scale-fx)))
@@ -424,7 +362,8 @@ lines only ML_DONTPEGBOTTOM applies, anchoring the middle texture to the floor."
                                fixnum array array fixnum
                                fixnum fixnum fixnum fixnum
                                t t fixnum fixnum) t)))
-  (let ((clip-solid-vector (ern--scene-clip-solid scene))
+  (let ((depth-buffer (ern--scene-depth-buffer scene))
+        (clip-solid-vector (ern--scene-clip-solid scene))
         (clip-top-vector (ern--scene-clip-top scene))
         (clip-bottom-vector (ern--scene-clip-bottom scene))
         (center-y-fx (ern--scene-center-y scene)))
@@ -469,7 +408,7 @@ lines only ML_DONTPEGBOTTOM applies, anchoring the middle texture to the floor."
               (progn
                 ;; 1. SOLID WALL (1-sided line)
                 (ern--draw-wall-span-clipped-fx
-                 bitmap data-offset column
+                 bitmap data-offset depth-buffer column
                  nc-y-fx nf-y-fx middle-texture colormap palette
                  tex-x-fx texture-y-offset
                  clip-top clip-bottom :solid
@@ -486,7 +425,7 @@ lines only ML_DONTPEGBOTTOM applies, anchoring the middle texture to the floor."
                   (progn
                     (unless far-is-sky
                       (ern--draw-wall-span-clipped-fx
-                       bitmap data-offset column
+                       bitmap data-offset depth-buffer column
                        nc-y-fx fc-y-fx upper-texture colormap palette
                        tex-x-fx texture-y-offset
                        clip-top clip-bottom :upper
@@ -508,7 +447,7 @@ lines only ML_DONTPEGBOTTOM applies, anchoring the middle texture to the floor."
               (if (> far-floor near-floor)
                   (progn
                     (ern--draw-wall-span-clipped-fx
-                     bitmap data-offset column
+                     bitmap data-offset depth-buffer column
                      ff-y-fx nf-y-fx lower-texture colormap palette
                      tex-x-fx texture-y-offset
                      clip-top clip-bottom :lower
@@ -530,7 +469,7 @@ lines only ML_DONTPEGBOTTOM applies, anchoring the middle texture to the floor."
               ;; --- MIDDLE WALL (Transparent Grate) ---
               (when (and (<= clip-top clip-bottom) middle-texture)
                 (setq middle-drawn (ern--draw-wall-span-clipped-fx
-                                    bitmap data-offset column
+                                    bitmap data-offset depth-buffer column
                                     nc-y-fx nf-y-fx middle-texture colormap palette
                                     tex-x-fx texture-y-offset
                                     clip-top clip-bottom :middle-portal
@@ -587,8 +526,8 @@ lines only ML_DONTPEGBOTTOM applies, anchoring the middle texture to the floor."
                                 (tex-y (mod (floor tex-y-float) tex-height))
                                 (color-index (aref texture-column tex-y)))
                            (ern--draw-pixel bitmap offset color-index colormap palette)
-                           (setq y (1+ y)
-                                 offset (+ offset stride))))))))))))
+                           (cl-incf y)
+                           (cl-incf offset stride)))))))))))
 
 
 (defsubst ern--column-lightmap-index-fx (sector-light scale light-adjust)
@@ -627,7 +566,8 @@ lines only ML_DONTPEGBOTTOM applies, anchoring the middle texture to the floor."
   "Render all collected visplanes; flats horizontally and skies cylindrically."
   (declare (ftype (function (t array fixnum t
                                fixnum fixnum number number number number) t)))
-  (let* ((projection-plane (ern--scene-projection-plane scene))
+  (let* ((depth-buffer (ern--scene-depth-buffer scene))
+         (projection-plane (ern--scene-projection-plane scene))
          (sky-texture (ern--scene-sky-texture scene))
          (center-x-fx (ern--scene-center-x scene))
          (center-y-fx (ern--scene-center-y scene))
@@ -690,6 +630,7 @@ lines only ML_DONTPEGBOTTOM applies, anchoring the middle texture to the floor."
                       ;; comes first (Doom yslope) to keep FixedDiv from saturating.
                       (let* ((yslope-fx (eldoom-math-div center-x-fx denom-fx))
                              (distance-fx (eldoom-math-mul plane-height-fx yslope-fx))
+                             (inv-scale-fx (eldoom-math-div distance-fx projection-plane))
                              (colormap (ern--find-visplane-colormap scene light
                                                                     distance-fx extra-light))
                              (fx-step (eldoom-math-mul distance-fx x-scale))
@@ -726,16 +667,18 @@ lines only ML_DONTPEGBOTTOM applies, anchoring the middle texture to the floor."
                                        (fx world-x-fx)
                                        (fy (- world-y-fx))
                                        (draw-x span-start)
-                                       (offset (+ data-offset (* 3 (+ draw-x (* y eldoom-canvas-width))))))
+                                       (offset (+ draw-x (* y eldoom-canvas-width)))
+                                       (bitmap-offset (+ data-offset (* 3 offset))))
 
                                   (while (<= draw-x span-end)
                                     (let* ((color-offset (+ (logand (eldoom-math-fixed-to-int fx) 63)
                                                             (ash (logand (eldoom-math-fixed-to-int fy) 63) 6)))
                                            (color-index (aref flat-data color-offset)))
-                                      (ern--draw-pixel bitmap offset color-index colormap palette))
-
+                                      (ern--draw-pixel bitmap bitmap-offset color-index colormap palette)
+                                      (aset depth-buffer offset inv-scale-fx))
                                     (cl-incf draw-x)
-                                    (cl-incf offset 3)
+                                    (cl-incf offset)
+                                    (cl-incf bitmap-offset 3)
                                     (cl-incf fx fx-step)
                                     (cl-incf fy fy-step))))))))))
                   (cl-incf y))))))))))
@@ -789,23 +732,25 @@ left of centre have positive (counter-clockwise) angles, like vanilla."
       vector
     (make-bool-vector width initial-value)))
 
+(defun ern--ensure-depth-buffer (vector width height)
+  (if (and vector (= (length vector) (* width height)))
+      vector
+    (make-vector (* width height) eldoom-math-int-max)))
+
 (defun ern--clear-clips (scene width height)
-  (let ((clip-top (ern--ensure-clip-vector
-                   (ern--scene-clip-top scene)
-                   width 0))
-        (clip-bottom (ern--ensure-clip-vector
-                      (ern--scene-clip-bottom scene)
-                      width (1- height)))
-        (clip-solid (ern--ensure-clip-solid-vector
-                     (ern--scene-clip-solid scene)
-                     width nil)))
+  (let ((clip-top (ern--ensure-clip-vector (ern--scene-clip-top scene) width 0))
+        (clip-bottom (ern--ensure-clip-vector (ern--scene-clip-bottom scene) width (1- height)))
+        (clip-solid (ern--ensure-clip-solid-vector (ern--scene-clip-solid scene) width nil))
+        (depth-buffer (ern--ensure-depth-buffer (ern--scene-depth-buffer scene) width height)))
     (fillarray clip-top 0)
     (fillarray clip-bottom (1- height))
     (fillarray clip-solid nil)
-    (setf (ern--scene-clip-top scene) clip-top)
-    (setf (ern--scene-clip-bottom scene) clip-bottom)
-    (setf (ern--scene-clip-solid scene) clip-solid)
-    (setf ern--solid-column-count 0)))
+    (fillarray depth-buffer eldoom-math-int-max)
+    (setf (ern--scene-clip-top scene) clip-top
+          (ern--scene-clip-bottom scene) clip-bottom
+          (ern--scene-clip-solid scene) clip-solid
+          ern--solid-column-count 0
+          (ern--scene-depth-buffer scene) depth-buffer)))
 
 (defun ern--clear-visplanes (scene)
   "Moves all visplanes from visplane list to freelist"
@@ -834,23 +779,17 @@ left of centre have positive (counter-clockwise) angles, like vanilla."
         (setq vissprite vissprite-next))))
   (setf (ern--scene-vissprite scene) nil))
 
-(defun ern--clear-drawsegs (scene)
-  "Moves all drawsegs from drawseg list to freelist"
-  (let ((drawseg (ern--scene-drawseg scene)))
-    (while drawseg
-      (let ((drawseg-next (ern--drawseg-next drawseg)))
-        (ern--drawseg-move-to-freelist drawseg)
-        (setq drawseg drawseg-next))))
-  (setf (ern--scene-drawseg scene) nil))
-
 (defsubst ern--point-visible-p (px-fx py-fx x-fx y-fx angle half-fov)
-  "Pure math check for point visibility, allocating no cons cells.
+  "Pure math check for point (X-FX, Y-FX) visibility from (PX-FX, PY-FX).
 ANGLE and HALF-FOV are BAM angles."
+  (declare (ftype (function (fixnum fixnum fixnum fixnum fixnum fixnum fixnum fixnum) boolean)) (pure t))
   (<= (abs (ern--bam-signed (eldoom-math-ang (- (ern--view-to-point-angle x-fx y-fx px-fx py-fx) angle))))
       half-fov))
 
 (defun ern--ray-intersect-aabb-p (x-fx y-fx dx-fx dy-fx top-fx bottom-fx left-fx right-fx)
-  "Check if a 2D ray starting at (X, Y) with direction (DX, DY) intersects an AABB."
+  "Check if a 2D ray starting at (X-FX, Y-FX) with direction (DX-FX, DY-FX)
+intersects an AABB."
+  (declare (ftype (function (fixnum fixnum fixnum fixnum fixnum fixnum fixnum fixnum) boolean)) (pure t))
   (let ((tmin eldoom-math-int-min)
         (tmax eldoom-math-int-max))
     (if (= dx-fx 0)
@@ -874,6 +813,7 @@ ANGLE and HALF-FOV are BAM angles."
     (and (<= tmin tmax) (>= tmax 0))))
 
 (defun ern--bbox-visible-p (bbox x-fx y-fx angle half-fov)
+  (declare (ftype (function (eldoom-math-bbox fixnum fixnum fixnum fixnum) boolean)) (pure t))
   (let ((top-fx (eldoom-math-bbox-top bbox))
         (bottom-fx (eldoom-math-bbox-bottom bbox))
         (left-fx (eldoom-math-bbox-left bbox))
@@ -1030,7 +970,7 @@ there, which both bends the wall and corrupts sprite-vs-wall occlusion."
           (aref animation frame))
       texture)))
 
-(defun ern--find-drawseg-colormap (scene sector-light scale-fx light-adjust)
+(defun ern--find-seg-colormap (scene sector-light scale-fx light-adjust)
   (declare (ftype (function (ern--scene fixnum fixnum fixnum) array)))
   (let* ((fixed-colormap (ern--scene-fixed-colormap scene)))
     (if fixed-colormap
@@ -1147,10 +1087,6 @@ there, which both bends the wall and corrupts sprite-vs-wall occlusion."
                      (fc-y-step-fx (when k-far-ceil (* k-far-ceil scale-step-fx)))
                      (ff-y-step-fx (when k-far-floor (* k-far-floor scale-step-fx)))
                      (column start-column)
-                     (wall-type (if far-sector :portal :solid))
-                     ;; Drawseg scale bounds for later sprite clipping.
-                     (ds-scale1-fx scale1-fx)
-                     (ds-scale2-fx scale2-fx)
                      (light (ewd-sector-light near-sector)))
 
                 ;; --- MIDDLE WALL (Transparent Grate) ---
@@ -1197,12 +1133,13 @@ there, which both bends the wall and corrupts sprite-vs-wall occlusion."
                     (let ((tex-x-fx (ern--texturecolumn-fx
                                      rw-offset-fx rw-distance-fx rw-centerangle
                                      (aref xtoviewangle column)))
-                          (colormap (ern--find-drawseg-colormap scene (ewd-sector-light near-sector)
-                                                                scale-start-fx light-adjust)))
+                          (colormap (ern--find-seg-colormap scene (ewd-sector-light near-sector)
+                                                            scale-start-fx light-adjust)))
 
                       (ern--draw-projected-column-clipped-fx
                        scene bitmap data-offset
-                       column near-floor-height near-floor-texture near-ceiling-height near-ceiling-texture far-floor-height far-ceiling-height
+                       column near-floor-height near-floor-texture near-ceiling-height near-ceiling-texture
+                       far-floor-height far-ceiling-height
                        far-sector middle-texture upper-texture
                        lower-texture tex-x-fx texture-y-offset colormap palette light
                        nc-y-fx nf-y-fx fc-y-fx ff-y-fx
@@ -1213,8 +1150,7 @@ there, which both bends the wall and corrupts sprite-vs-wall occlusion."
                         nc-y-fx (+ nc-y-fx nc-y-step-fx)
                         nf-y-fx (+ nf-y-fx nf-y-step-fx)
                         fc-y-fx (when fc-y-fx (+ fc-y-fx fc-y-step-fx))
-                        ff-y-fx (when ff-y-fx (+ ff-y-fx ff-y-step-fx))))
-                (ern--store-drawseg scene start-column end-column ds-scale1-fx ds-scale2-fx wall-type)))))))))
+                        ff-y-fx (when ff-y-fx (+ ff-y-fx ff-y-step-fx))))))))))))
 
 (defsubst ern--seg-angle-delta (seg-x-fx seg-y-fx x-fx y-fx angle)
   "Signed BAM angle of a seg endpoint relative to the view ANGLE."
@@ -1324,10 +1260,7 @@ there, which both bends the wall and corrupts sprite-vs-wall occlusion."
            back-child x-fx y-fx angle cos-fx sin-fx
            view-z palette))))))
 
-(defun ern--draw-vissprite (vissprite drawseg bitmap data-offset palette)
-  ;; Dynamically carve the visibility bounds ---
-  (ern--clip-sprite-against-drawsegs vissprite drawseg eldoom-canvas-height)
-
+(defun ern--draw-vissprite (vissprite bitmap data-offset depth-buffer palette)
   (let* ((x1 (max 0 (ern--vissprite-x1 vissprite)))
          (x2 (min (1- eldoom-canvas-width) (ern--vissprite-x2 vissprite)))
          (real-x1 (ern--vissprite-texture-x-fx vissprite))
@@ -1340,37 +1273,30 @@ there, which both bends the wall and corrupts sprite-vs-wall occlusion."
     (when (and (> scale-fx 0) columns (<= x1 x2))
       (let ((inv-scale-fx (eldoom-math-div eldoom-math-unit scale-fx)))
         (cl-loop for column from x1 to x2 do
+                 (let* ((patch-column-index (eldoom-math-clamp
+                                             (eldoom-math-fixed-to-int (* (- column real-x1) inv-scale-fx))
+                                             0 (1- patch-width)))
+                        (patch-column (aref columns patch-column-index)))
+                   (cl-loop for post across patch-column do
+                            (let* ((post-y (ewd-patch-post-y-offset post))
+                                   (data (ewd-patch-post-data post))
+                                   (post-height (length data))
+                                   (draw-y-start (max 0
+                                                      (eldoom-math-fixed-to-int (+ top-y-fx
+                                                                                   (* post-y scale-fx)))))
+                                   (draw-y-end (min (1- eldoom-canvas-height)
+                                                    (eldoom-math-fixed-to-int (+ top-y-fx
+                                                                                 (* (+ post-y post-height)
+                                                                                    scale-fx))))))
 
-                 ;; Read from our newly built dynamic arrays
-                 (let ((clip-top-col (aref ern--sprite-clip-top column))
-                       (clip-bottom-col (aref ern--sprite-clip-bottom column)))
-
-                   (when (<= clip-top-col clip-bottom-col)
-                     (let* ((patch-column-index (eldoom-math-clamp
-                                                 (eldoom-math-fixed-to-int (* (- column real-x1) inv-scale-fx))
-                                                 0 (1- patch-width)))
-                            (patch-column (aref columns patch-column-index)))
-                       (cl-loop for post across patch-column do
-                                (let* ((post-y (ewd-patch-post-y-offset post))
-                                       (data (ewd-patch-post-data post))
-                                       (post-height (length data))
-                                       (screen-y-start (eldoom-math-fixed-to-int (+ top-y-fx
-                                                                                    (* post-y scale-fx))))
-                                       (screen-y-end (eldoom-math-fixed-to-int (+ top-y-fx
-                                                                                  (* (+ post-y post-height)
-                                                                                     scale-fx))))
-
-                                       (draw-y-start (max clip-top-col screen-y-start))
-                                       (draw-y-end (min clip-bottom-col (1- screen-y-end))))
-
-                                  (when (<= draw-y-start draw-y-end)
-                                    (ern--draw-column-span
-                                     bitmap data-offset column draw-y-start draw-y-end
-                                     data (* (- draw-y-start screen-y-start) inv-scale-fx) inv-scale-fx
-                                     colormap palette post-height nil))))))))))))
+                              (when (<= draw-y-start draw-y-end)
+                                (ern--draw-masked-column-span
+                                 bitmap data-offset depth-buffer column draw-y-start draw-y-end
+                                 data 0 inv-scale-fx
+                                 colormap palette post-height))))))))))
 
 (defun ern--draw-masked-drawseg
-    (drawseg bitmap data-offset view-z center-y-fx palette xtoviewangle)
+    (drawseg bitmap data-offset depth-buffer view-z center-y-fx palette xtoviewangle)
   "Draw one queued transparent middle-texture wall segment."
   (let* ((scene (ern--masked-drawseg-scene drawseg))
          (texture (ern--masked-drawseg-texture drawseg))
@@ -1420,7 +1346,7 @@ there, which both bends the wall and corrupts sprite-vs-wall occlusion."
                         (final-clip-bottom (min clip-bottom portal-clip-bottom))
                         (draw-start (max final-clip-top (eldoom-math-fixed-ceil tex-top-y-fx)))
                         (draw-end (min final-clip-bottom (eldoom-math-fixed-to-int tex-bottom-y-fx)))
-                        (colormap (ern--find-drawseg-colormap scene sector-light scale light-adjust)))
+                        (colormap (ern--find-seg-colormap scene sector-light scale light-adjust)))
                    (when (<= draw-start draw-end)
                      (let* ((denom-fx (max 1 (- tex-bottom-y-fx tex-top-y-fx)))
                             (step-fx (eldoom-math-div (eldoom-math-fixed-from-int texture-height) denom-fx))
@@ -1428,10 +1354,9 @@ there, which both bends the wall and corrupts sprite-vs-wall occlusion."
                                          (eldoom-math-fixed-to-int
                                           (* (- (eldoom-math-fixed-from-int draw-start) tex-top-y-fx)
                                              step-fx)))))
-                       (ern--draw-column-span
-                        bitmap data-offset column draw-start draw-end
-                        texture-column tex-y-fx step-fx colormap palette texture-height
-                        nil))))))
+                       (ern--draw-masked-column-span
+                        bitmap data-offset depth-buffer column draw-start draw-end
+                        texture-column tex-y-fx step-fx colormap palette texture-height))))))
              (setq scale (+ scale scale-step)))))
 
 (cl-defstruct (ern--draw-item
@@ -1498,7 +1423,6 @@ there, which both bends the wall and corrupts sprite-vs-wall occlusion."
     (scene bitmap data-offset palette view-z)
   "Depth-sort and draw sprites together with transparent middle textures."
   (let* ((masked-drawseg (ern--scene-masked-drawseg scene))
-         (drawseg (ern--scene-drawseg scene))
          (vissprite (ern--scene-vissprite scene))
          (center-y-fx (ern--scene-center-y scene))
          (xtoviewangle (ern--scene-xtoviewangle scene)))
@@ -1522,19 +1446,20 @@ there, which both bends the wall and corrupts sprite-vs-wall occlusion."
               (ern--scene-draw-item scene) item)))
     (setf (ern--scene-draw-item scene)
           (ern--merge-sort-draw-items (ern--scene-draw-item scene)))
-    (let ((item (ern--scene-draw-item scene)))
+    (let ((depth-buffer (ern--scene-depth-buffer scene))
+          (item (ern--scene-draw-item scene)))
       (while item
         (let ((item-obj (ern--draw-item-obj item)))
           (if (ern--masked-drawseg-p item-obj)
               (ern--draw-masked-drawseg
-               item-obj bitmap
-               data-offset view-z center-y-fx palette xtoviewangle)
-            (ern--draw-vissprite item-obj drawseg bitmap data-offset palette))
+               item-obj bitmap data-offset depth-buffer view-z center-y-fx palette xtoviewangle)
+            (ern--draw-vissprite item-obj bitmap data-offset depth-buffer palette))
           (setq item (ern--draw-item-next item)))))))
 
 (defun ern--draw-player-sprite (scene bitmap data-offset palette psprite state sector-light player)
   "R_DrawPSprite in r_things.c"
-  (let* ((sprite (enf-state-sprite state))
+  (let* ((depth-buffer (ern--scene-depth-buffer scene))
+         (sprite (enf-state-sprite state))
          (patch (aref (aref sprite (enf-state-frame state)) 0))
          (y-offset (eldoom-math-fixed-from-int (ewd-patch-y-offset patch)))
          (width (eldoom-math-fixed-from-int (ewd-patch-width patch)))
@@ -1560,7 +1485,7 @@ there, which both bends the wall and corrupts sprite-vs-wall occlusion."
             (ern--vissprite-colormap vissprite) colormap
             (ern--vissprite-mobj-z vissprite) 0
             (ern--vissprite-texture-y-fx vissprite) y)
-      (ern--draw-vissprite vissprite nil bitmap data-offset palette))
+      (ern--draw-vissprite vissprite bitmap data-offset depth-buffer palette))
     (ern--vissprite-move-to-freelist vissprite)))
 
 (defun ern--draw-player-sprites (scene bitmap data-offset palette player)
@@ -1590,7 +1515,6 @@ there, which both bends the wall and corrupts sprite-vs-wall occlusion."
     (ern--clear-visplanes scene)
     (ern--clear-masked-drawsegs scene)
     (ern--clear-vissprites scene)
-    (ern--clear-drawsegs scene)
     (ern--clear-draw-items scene)
     (setf (ern--scene-fixed-colormap scene) (emo-player-fixed-colormap player)
           (ern--scene-extra-light scene) (emo-player-extra-light player))
@@ -1610,6 +1534,7 @@ there, which both bends the wall and corrupts sprite-vs-wall occlusion."
       (ern--draw-transparent-queue
        scene bitmap data-offset palette
        z)
+      (fillarray (ern--scene-depth-buffer scene) eldoom-math-int-max)
       (ern--draw-player-sprites scene bitmap data-offset palette player)))
   canvas)
 
