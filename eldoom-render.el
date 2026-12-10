@@ -344,11 +344,10 @@ lines only ML_DONTPEGBOTTOM applies, anchoring the middle texture to the floor."
          near-ceiling
        far-floor))
     (:middle-portal
-     (if lower-unpegged-p
-         (+ (max near-floor far-floor) texture-height)
-       (if upper-unpegged-p
-           (max near-ceiling far-ceiling)
-         (min near-ceiling far-ceiling))))))
+     (cond
+      (lower-unpegged-p (+ (max near-floor far-floor) texture-height))
+      (upper-unpegged-p (max near-ceiling far-ceiling))
+      (t (min near-ceiling far-ceiling))))))
 
 (defun ern--draw-textured-span-clipped-fx
     (bitmap data-offset column clip-top clip-bottom
@@ -1317,12 +1316,12 @@ there, which both bends the wall and corrupts sprite-vs-wall occlusion."
 
       ;; 2. Only traverse the back side if its bounding box is within the FOV
       ;; AND if the screen isn't already completely blocked by solid walls.
-      (unless (ern--screen-solid-p eldoom-canvas-width)
-        (when (ern--bbox-visible-p back-bbox x-fx y-fx angle (ern--scene-half-fov scene))
-          (ern--render-node
-           scene bitmap data-offset
-           back-child x-fx y-fx angle cos-fx sin-fx
-           view-z palette))))))
+      (when (and (not (ern--screen-solid-p eldoom-canvas-width))
+                 (ern--bbox-visible-p back-bbox x-fx y-fx angle (ern--scene-half-fov scene)))
+        (ern--render-node
+         scene bitmap data-offset
+         back-child x-fx y-fx angle cos-fx sin-fx
+         view-z palette)))))
 
 (defun ern--draw-vissprite (vissprite drawseg bitmap data-offset palette)
   ;; Dynamically carve the visibility bounds ---

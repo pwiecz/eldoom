@@ -1,4 +1,4 @@
-;;; eldoom-info.el --- mobjinfo table per thing type -*- lexical-binding:t -*- 
+;;; eldoom-info.el --- Static information about things -*- lexical-binding:t -*- 
 
 ;; Copyright (C) 2026 Piotr Wieczorek <pwiecz@gmail.com>
 
