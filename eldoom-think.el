@@ -76,8 +76,8 @@ Thinkers with nil action will be removed from the list."
   "Evaluate BODY with VAR bound to each registered thinker
 
 \(fn VAR BODY...)"
-  (declare (indent 1) (debug (symbolp &rest form)))
-  (let ((next-thinker (gensym "next-thinker-")))
+  (declare (indent 4) (debug (symbolp body)))
+  (let ((next-thinker (make-symbol "next-thinker")))
     `(let ((,var (eth-thinker-next eth--thinkers)))
        (while (not (eq ,var eth--thinkers))
          (let ((,next-thinker (eth-thinker-next ,var)))

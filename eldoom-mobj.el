@@ -407,16 +407,16 @@ P_SetMobjState in p_mobj.c"
       (when (/= 0 (emo-tics mobj))
         (throw :return t)))))
 
-(defmacro emo-for-each-in-block (var bx by _do &rest body)
+(defmacro emo-for-each-in-block (var bx by do &rest body)
   "Evaluate BODY with VAR bound to things in blockmap block BX, BY.
-P_BlockThingsiterator in p_maputl.c
-
-\(fn VAR BX BY do BODY...)"
-  (declare (indent 1) (debug (symbolp form form "do" &rest form)))
-  (let ((x (gensym "x-"))
-        (y (gensym "y-"))
-        (blockmap (gensym "blockmap-"))
-        (var-next (gensym "var-next-")))
+P_BlockThingsiterator in p_maputl.c"
+  (declare (indent 4) (debug (symbolp form form "do" body)))
+  (unless (eq do 'do)
+    (signal 'wrong-type-argument (list 'do do)))
+  (let ((x (make-symbol "x"))
+        (y (make-symbol "y"))
+        (blockmap (make-symbol "blockmap"))
+        (var-next (make-symbol "var-next")))
   `(let ((,blockmap (ewd-map-blockmap ewd-current-map))
          (,x ,bx)
          (,y ,by))
@@ -426,20 +426,24 @@ P_BlockThingsiterator in p_maputl.c
                                          (emp-blockmap-index ,blockmap ,x ,y)))))
         (while ,var
           (let ((,var-next (emo-block-next ,var)))
-            (progn ,@body)
+            ,@body
             (setq ,var ,var-next))))))))
 
-(defmacro emo-for-each-in-block-overlapping-bbox (var left right bottom top _do &rest body)
+(defmacro emo-for-each-in-block-overlapping-bbox (var left right bottom top do &rest body)
   "Evaluate BODY with VAR bound to things in a blockmap block overlapping
 given bbox.
 
 \(fn VAR LEFT RIGHT BOTTOM TOP do BODY...)"
-  (declare (indent 1) (debug (symbolp form form form form "do" &rest form)))
-  (let ((l (gensym "l-")) (r (gensym "r-")) (b (gensym "b-")) (tp (gensym "t-"))
-        (blockmap (gensym "blockmap-"))
-        (origin-x (gensym "origin-x-")) (origin-y (gensym "origin-y-"))
-        (bx (gensym "bx-")) (by (gensym "by-"))
-        (bl (gensym "bl-")) (br (gensym "br-")) (bb (gensym "bb-")) (bt (gensym "bt-")))
+  (declare (indent 4) (debug (symbolp form form form form "do" budy)))
+  (unless (eq do 'do)
+    (signal 'wrong-type-argument (list 'do do)))
+  (let ((l (make-symbol "l")) (r (make-symbol "r"))
+	(b (make-symbol "b")) (tp (make-symbol "tp"))
+        (blockmap (make-symbol "blockmap"))
+        (origin-x (make-symbol "origin-x")) (origin-y (make-symbol "origin-y"))
+        (bx (make-symbol "bx")) (by (make-symbol "by"))
+        (bl (make-symbol "bl")) (br (make-symbol "br"))
+	(bb (make-symbol "bb")) (bt (make-symbol "bt")))
   `(let* ((,l ,left) (,r ,right) (,b ,bottom) (,tp ,top)
           (,blockmap (ewd-map-blockmap ewd-current-map))
           (,origin-x (ewd-blockmap-origin-x-fx ,blockmap))

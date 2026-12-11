@@ -487,9 +487,9 @@ Returns true if a player is targeted."
                              (eldoom-math-mul (enf-mobj-info-speed-fx (emo-info mobj))
                                               (aref eac--y-speed (emo-move-direction mobj))))))
               (emo-for-each-in-block-overlapping-bbox thing
-                (- try-x ewd-max-radius) (+ try-x ewd-max-radius)
-                (- try-y ewd-max-radius) (+ try-y ewd-max-radius) do
-                (eac--vile-check-callback thing try-x try-y))
+                  (- try-x ewd-max-radius) (+ try-x ewd-max-radius)
+                  (- try-y ewd-max-radius) (+ try-y ewd-max-radius) do
+                  (eac--vile-check-callback thing try-x try-y))
               (eac--a-chase mobj)
               nil))))
        (corpse-info (emo-info corpse-hit)))
@@ -628,11 +628,11 @@ Returns true if a player is targeted."
   (when (not eac--boss-targets) (setq eac--boss-targets (make-vector 32 nil)))
   (setq eac--boss-target-count 0)
   (eth-for-each-thinker thinker
-    (when (and (emo-p (eth-thinker-object thinker))
-               (< eac--boss-target-count 32)
-               (= (emo-type (eth-thinker-object thinker)) enf-MT_BOSSTARGET))
-      (aset eac--boss-targets eac--boss-target-count (eth-thinker-object thinker))
-      (cl-incf eac--boss-target-count)))
+      (when (and (emo-p (eth-thinker-object thinker))
+                 (< eac--boss-target-count 32)
+                 (= (emo-type (eth-thinker-object thinker)) enf-MT_BOSSTARGET))
+        (aset eac--boss-targets eac--boss-target-count (eth-thinker-object thinker))
+        (cl-incf eac--boss-target-count)))
   (setq eac--boss-target-ix 0))
 
 (defun eac--a-brain-pain (_mobj)
@@ -715,11 +715,11 @@ Returns true if a player is targeted."
   (eac--a-fall mobj)
   (let ((live-keen-exists-p nil))
     (eth-for-each-thinker thinker
-      (when (emo-p (eth-thinker-object thinker))
-        (let* ((mobj (eth-thinker-object thinker)))
-          (when (and (= (emo-type mobj) (emo-type mobj))
-                     (> (emo-health mobj) 0))
-            (setq live-keen-exists-p t)))))
+        (when (emo-p (eth-thinker-object thinker))
+          (let* ((mobj (eth-thinker-object thinker)))
+            (when (and (= (emo-type mobj) (emo-type mobj))
+                       (> (emo-health mobj) 0))
+              (setq live-keen-exists-p t)))))
     (unless live-keen-exists-p
       (ese-do-door (ewd--make-linedef :sector-tag 666) :open))))
 

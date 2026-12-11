@@ -17,8 +17,8 @@ PREFIX is used to name the generated functions (e.g., `PREFIX-insert-after`)."
   (let ((insert-after (intern (format "%s-insert-after" prefix)))
         (insert-before (intern (format "%s-insert-before" prefix)))
         (remove (intern (format "%s-remove" prefix)))
-        (next (gensym "next-"))
-        (prev (gensym "prev-")))
+        (next (make-symbol "next"))
+        (prev (make-symbol "prev")))
     `(progn
        (defun ,insert-after (node new-node)
          "Insert NEW-NODE immediately after NODE."
@@ -55,7 +55,7 @@ PREFIX is used to name the generated functions (e.g., `PREFIX-insert-after`)."
   (let ((freelist (intern (format "%s-freelist" prefix)))
         (new (intern (format "%s-new-from-freelist" prefix)))
         (remove (intern (format "%s-move-to-freelist" prefix)))
-        (obj (gensym "obj-")))
+        (obj (make-symbol "obj")))
     `(progn
        (defvar-local ,freelist nil)
        (defun ,new ()

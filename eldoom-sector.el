@@ -312,25 +312,25 @@ P_ChangeSector in p_map.c"
              (cl-loop for y from bottom to top do
                       (emo-for-each-in-block
                           mobj x y do
-                          ;; PIT_ChangeSector in p_map.c
-                          (cond
-                           ((ese--thing-height-clip mobj) t)
-                           ((<= (emo-health mobj) 0)
-                            (emo-set-state mobj (aref enf-states enf-S_GIBS))
-                            (setf (emo-flags mobj) (logand (emo-flags mobj) (lognot enf-MF_SOLID))
-                                  (emo-height-fx mobj) 0
-                                  (emo-radius-fx mobj) 0))
-                           ((eldoom-math-has-flag (emo-flags mobj) enf-MF_DROPPED) (emo-remove mobj))
-                           ((not (eldoom-math-has-flag (emo-flags mobj) enf-MF_SHOOTABLE)) t)
-                           (t 
-                            (setq no-fit t)
-                            (when (and crush (zerop (mod eldoom-globals-level-time 3)))
-                              (emo-damage mobj nil nil 10)
-                              (let ((blood (emo-spawn (emo-x-fx mobj) (emo-y-fx mobj)
-                                                      (+ (emo-z-fx mobj) (/ (emo-height-fx mobj) 2))
-                                                      enf-MT_BLOOD)))
-                                (setf (emo-momx blood) (ash (- (eldoom-random t) (eldoom-random t)) 12)
-                                      (emo-momy blood) (ash (- (eldoom-random t) (eldoom-random t)) 12)))))))))
+                        ;; PIT_ChangeSector in p_map.c
+                        (cond
+                         ((ese--thing-height-clip mobj) t)
+                         ((<= (emo-health mobj) 0)
+                          (emo-set-state mobj (aref enf-states enf-S_GIBS))
+                          (setf (emo-flags mobj) (logand (emo-flags mobj) (lognot enf-MF_SOLID))
+                                (emo-height-fx mobj) 0
+                                (emo-radius-fx mobj) 0))
+                         ((eldoom-math-has-flag (emo-flags mobj) enf-MF_DROPPED) (emo-remove mobj))
+                         ((not (eldoom-math-has-flag (emo-flags mobj) enf-MF_SHOOTABLE)) t)
+                         (t 
+                          (setq no-fit t)
+                          (when (and crush (zerop (mod eldoom-globals-level-time 3)))
+                            (emo-damage mobj nil nil 10)
+                            (let ((blood (emo-spawn (emo-x-fx mobj) (emo-y-fx mobj)
+                                                    (+ (emo-z-fx mobj) (/ (emo-height-fx mobj) 2))
+                                                    enf-MT_BLOOD)))
+                              (setf (emo-momx blood) (ash (- (eldoom-random t) (eldoom-random t)) 12)
+                                    (emo-momy blood) (ash (- (eldoom-random t) (eldoom-random t)) 12)))))))))
     no-fit))
 
 (defun ese--move-plane (sector speed dest crush floor-or-ceiling direction)
@@ -997,11 +997,11 @@ P_ChangeSector in p_map.c"
 (defun ese--find-teleport-destination-in-sector (sector)
   (catch :teleport
     (eth-for-each-thinker thinker
-      (let ((mobj (eth-thinker-object thinker)))
-        (when (and (emo-p mobj)
-                   (= (emo-type mobj) enf-MT_TELEPORTMAN)
-                   (eq (ewd-subsector-sector (emo-subsector mobj)) sector))
-          (throw :teleport mobj))))))
+	(let ((mobj (eth-thinker-object thinker)))
+          (when (and (emo-p mobj)
+                     (= (emo-type mobj) enf-MT_TELEPORTMAN)
+                     (eq (ewd-subsector-sector (emo-subsector mobj)) sector))
+            (throw :teleport mobj))))))
 
 (defun ese-teleport (linedef from-side mobj)
   "EV_Teleport in p_telept.c"

@@ -230,7 +230,7 @@ Returns non nil if we should stop checking"
                        (emp-for-each-line-in-block blockmap xt1 yt1 #'etr--add-line-intercepts))
                      (when (eldoom-math-has-flag flags etr-pt-addthings)
                        (emo-for-each-in-block mobj xt1 yt1 do
-                                              (etr--add-thing-intercepts mobj)))
+                         (etr--add-thing-intercepts mobj)))
                      (when (and (= xt1 xt2) (= yt1 yt2))
                        (throw :break t))
                      (cond
